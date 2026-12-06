@@ -6,7 +6,7 @@ import FormField from "../components/FormField";
 import PasswordField from "../components/PasswordField";
 import PrimaryButton from "../components/PrimaryButton";
 import GoogleIdentityButton from "../components/GoogleIdentityButton";
-import { googleLogin, signupUser } from "../api/auth";
+import { googleLogin, resendVerificationEmail, signupUser } from "../api/auth";
 import { IS_DEMO_MODE } from "../api/demoStore";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -15,8 +15,8 @@ const PASSWORD_REQUIREMENTS = [
   "1 uppercase letter",
   "1 number",
 ];
-const HAS_GOOGLE_AUTH =
-  !IS_DEMO_MODE && Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim());
+// Google sign-up is hidden until a backend endpoint exists for it.
+const HAS_GOOGLE_AUTH = false;
 
 function validateSignup({ fullName, email, password, confirmPassword }) {
   const errors = {};
@@ -48,6 +48,8 @@ export default function Signup() {
   const [submitError, setSubmitError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [registeredEmail, setRegisteredEmail] = useState("");
+  const [emailSent, setEmailSent] = useState(true);
+  const [resendState, setResendState] = useState({ status: "idle", message: "" });
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const submitting = useRef(false);
@@ -79,7 +81,9 @@ export default function Signup() {
         email: destination,
         password,
       });
-      setRegisteredEmail(destination);
+      setRegisteredEmail(response.email || destination);
+      setEmailSent(response.email_sent !== false);
+      setResendState({ status: "idle", message: "" });
       setSuccessMessage(
         response.message ||
           "Your account was created. A verification email was sent."
@@ -87,7 +91,8 @@ export default function Signup() {
     } catch (error) {
       setSubmitError(
         error.status === 409
-          ? "This email is already registered. If the account is verified, sign in; otherwise, verification resend and email correction are not currently available."
+          ? error.message ||
+              "This email is already registered. Sign in, or use “Forgot password”."
           : error.message || "Unable to create your account. Please try again."
       );
     } finally {
@@ -122,6 +127,21 @@ export default function Signup() {
     }
   }
 
+  async function handleResend() {
+    if (resendState.status === "sending") return;
+    setResendState({ status: "sending", message: "" });
+    try {
+      const result = await resendVerificationEmail(registeredEmail);
+      setResendState({ status: "sent", message: result.message || "A new link is on its way." });
+      setEmailSent(true);
+    } catch (error) {
+      setResendState({
+        status: "error",
+        message: error.message || "We couldn’t send the email right now. Please try again shortly.",
+      });
+    }
+  }
+
   function clearGoogleError() {
     setSubmitError("");
   }
@@ -138,32 +158,48 @@ export default function Signup() {
     <AuthLayout pageClassName="ish-signup-page">
       <div className="ds-auth-form-inner ish-signup-card">
         <header className="ds-auth-heading">
-          <h2 className="ds-h2">Create your account</h2>
+          <h1 className="ds-h2">Create your account</h1>
           <p className="ds-body">
             Join Ishara AI and make communication more accessible
           </p>
         </header>
 
         {successMessage ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-            <AuthFeedback variant={IS_DEMO_MODE ? "info" : "success"}>
+          <div className="ish-stack">
+            <AuthFeedback
+              variant={IS_DEMO_MODE ? "info" : emailSent ? "success" : "warning"}
+              title={IS_DEMO_MODE ? undefined : emailSent ? "Check your inbox" : "Email not sent yet"}
+            >
               <p>{successMessage}</p>
               <p>
-                Destination: <strong>{registeredEmail}</strong>
+                Email: <strong>{registeredEmail}</strong>
               </p>
               {!IS_DEMO_MODE && (
-                <>
-                  <p>
-                    Check your Inbox and Spam/Junk folder for the verification link.
-                    Your email address is not verified until you open that link.
-                  </p>
-                  <p>
-                    If this address is incorrect or inaccessible, email correction
-                    and verification resend are not currently available.
-                  </p>
-                </>
+                <p>
+                  Open the link in the email to verify your account, then sign
+                  in. Can’t find it? Check your Spam/Junk folder.
+                </p>
               )}
             </AuthFeedback>
+            {!IS_DEMO_MODE && (
+              <div className="ish-stack ish-stack--2">
+                <PrimaryButton
+                  variant="secondary"
+                  fullWidth
+                  onClick={handleResend}
+                  loading={resendState.status === "sending"}
+                  loadingLabel="Sending…"
+                >
+                  Resend verification email
+                </PrimaryButton>
+                {resendState.status === "sent" && (
+                  <p className="ish-auth-inline-success" role="status">{resendState.message}</p>
+                )}
+                {resendState.status === "error" && (
+                  <p className="ds-field-error" role="alert">{resendState.message}</p>
+                )}
+              </div>
+            )}
             <PrimaryButton to="/login" fullWidth size="md">
               Return to sign in
             </PrimaryButton>

@@ -1,33 +1,27 @@
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import {
-  CheckCircle2,
-  Image as ImageIcon,
-  Lock,
-  LogOut,
-  Mail,
-  Pencil,
-  ShieldCheck,
-  UserRound,
-} from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { Lock, LogOut, Pencil, SlidersHorizontal, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { linkGoogleAccount, logoutUser } from "../api/auth";
-import { IS_DEMO_MODE } from "../api/demoStore";
-import AdminDemoNotice from "../components/admin/AdminDemoNotice";
+import {
+  cancelMyPendingEmailChange,
+  changeMyPassword,
+  getCurrentUser,
+  logoutUser,
+  resendMyPendingEmailConfirmation,
+  updateMyProfile,
+} from "../api/auth";
 import AuthFeedback from "../components/AuthFeedback";
 import FormField from "../components/FormField";
-import GoogleIdentityButton from "../components/GoogleIdentityButton";
-import Avatar, { getInitials } from "../components/ds/Avatar";
+import PasswordField from "../components/PasswordField";
+import Avatar from "../components/ds/Avatar";
 import Button from "../components/ds/Button";
-import PageHeader from "../components/ds/PageHeader";
-import StatusBadge from "../components/ds/StatusBadge";
+import ConfirmDialog from "../components/ds/ConfirmDialog";
+import { useToast } from "../components/ds/Toast";
 import UserShell from "../components/ds/UserShell";
-import {
-  ISHARA_EASE,
-  StaggerContainer,
-  StaggerItem,
-  usePrefersReducedMotion,
-} from "../components/ds/MotionPrimitives";
+import { ISHARA_EASE, usePrefersReducedMotion } from "../components/ds/MotionPrimitives";
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const PASSWORD_REQUIREMENTS = ["8+ characters", "1 uppercase letter", "1 number"];
 
 const DEFAULT_USER_PREFS = {
   largerText: false,
@@ -46,38 +40,60 @@ function loadUserPreferences() {
   }
 }
 
-export default function UserProfileSettings({ user }) {
+function validatePasswordChange({ current, next, confirm }) {
+  const errors = {};
+  if (!current) errors.current = "Enter your current password.";
+  if (next.length < 8 || next.length > 128) errors.next = "Use between 8 and 128 characters.";
+  else if (!/[A-Z]/.test(next) || !/\d/.test(next))
+    errors.next = "Include at least one uppercase letter and one number.";
+  if (!confirm) errors.confirm = "Please confirm your new password.";
+  else if (confirm !== next) errors.confirm = "Passwords do not match.";
+  return errors;
+}
+
+export default function UserProfileSettings({ user, onUserUpdated }) {
   const navigate = useNavigate();
   const reduced = usePrefersReducedMotion();
-  const pictureInputRef = useRef(null);
-  const picturePreviewRef = useRef("");
+  const toast = useToast();
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
 
   const fullName = user?.full_name?.trim() || "Name unavailable";
-  const originalFullName = user?.full_name?.trim() || "";
   const email = user?.email || "Email unavailable";
-  const verified =
-    typeof user?.is_verified === "boolean" ? user.is_verified : null;
+  const pendingEmail = user?.pending_email || "";
+  const verified = typeof user?.is_verified === "boolean" ? user.is_verified : null;
 
+  // Profile editing
   const [isEditing, setIsEditing] = useState(false);
-  const [nameDraft, setNameDraft] = useState(originalFullName);
-  const [nameError, setNameError] = useState("");
-  const [picturePreviewUrl, setPicturePreviewUrl] = useState("");
-  const [pictureError, setPictureError] = useState("");
-  const [saveNotice, setSaveNotice] = useState("");
-  const [googleLinking, setGoogleLinking] = useState(false);
-  const [googleLinked, setGoogleLinked] = useState(
-    Boolean(user?.google_linked)
-  );
-  const [googleLinkError, setGoogleLinkError] = useState("");
-  const [googleLinkNotice, setGoogleLinkNotice] = useState("");
+  const [nameDraft, setNameDraft] = useState(user?.full_name?.trim() || "");
+  const [emailDraft, setEmailDraft] = useState(user?.email || "");
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState(null); // { variant, title, text }
+
+  // Pending email actions
+  const [pendingBusy, setPendingBusy] = useState("");
+
+  // Password change
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwords, setPasswords] = useState({ current: "", next: "", confirm: "" });
+  const [showPasswords, setShowPasswords] = useState({ current: false, next: false, confirm: false });
+  const [passwordErrors, setPasswordErrors] = useState({});
+  const [passwordSaving, setPasswordSaving] = useState(false);
+  const [passwordFeedback, setPasswordFeedback] = useState(null);
+
   const [userPrefs, setUserPrefs] = useState(loadUserPreferences);
 
-  useEffect(
-    () => () => {
-      if (picturePreviewRef.current) URL.revokeObjectURL(picturePreviewRef.current);
-    },
-    []
-  );
+  function applyUser(nextUser) {
+    if (nextUser && typeof onUserUpdated === "function") onUserUpdated(nextUser);
+  }
+
+  async function refreshUser() {
+    try {
+      applyUser(await getCurrentUser());
+    } catch {
+      // Keep the current view if the refresh fails.
+    }
+  }
 
   function handleToggleUserPref(key) {
     setUserPrefs((prev) => {
@@ -94,78 +110,124 @@ export default function UserProfileSettings({ user }) {
     });
   }
 
-  function clearPicturePreview() {
-    if (picturePreviewRef.current) URL.revokeObjectURL(picturePreviewRef.current);
-    picturePreviewRef.current = "";
-    setPicturePreviewUrl("");
-  }
-
   function beginEditing() {
-    setNameDraft(originalFullName);
-    setNameError("");
-    setPictureError("");
-    setSaveNotice("");
+    setNameDraft(user?.full_name?.trim() || "");
+    setEmailDraft(pendingEmail || user?.email || "");
+    setFieldErrors({});
+    setFeedback(null);
     setIsEditing(true);
   }
 
   function cancelEditing() {
-    setNameDraft(originalFullName);
-    setNameError("");
-    setPictureError("");
-    setSaveNotice("");
-    clearPicturePreview();
-    if (pictureInputRef.current) pictureInputRef.current.value = "";
+    setFieldErrors({});
     setIsEditing(false);
   }
 
-  function handlePictureChange(event) {
-    const picture = event.target.files?.[0];
-    event.target.value = "";
-    if (!picture) return;
+  async function handleSave(event) {
+    event.preventDefault();
+    if (saving) return;
 
-    clearPicturePreview();
-    setPictureError("");
-    setSaveNotice("");
-    if (!picture.type.startsWith("image/")) {
-      setPictureError(
-        "Choose an image file to preview your profile picture."
-      );
-      return;
-    }
-    if (picture.size > 5 * 1024 * 1024) {
-      setPictureError("Choose an image smaller than 5 MB.");
-      return;
-    }
+    const name = nameDraft.trim();
+    const nextEmail = emailDraft.trim().toLowerCase();
+    const errors = {};
+    if (name.length < 2 || name.length > 100) errors.name = "Enter your full name (2–100 characters).";
+    if (nextEmail.length > 254 || !EMAIL_PATTERN.test(nextEmail)) errors.email = "Enter a valid email address.";
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
 
-    const previewUrl = URL.createObjectURL(picture);
-    picturePreviewRef.current = previewUrl;
-    setPicturePreviewUrl(previewUrl);
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const updated = await updateMyProfile({ full_name: name, email: nextEmail });
+      applyUser(updated);
+      setIsEditing(false);
+      if (updated?.pending_email && updated.pending_email !== pendingEmail) {
+        setFeedback({
+          variant: "info",
+          title: "Confirm your new email",
+          text: `We sent a confirmation link to ${updated.pending_email}. Your current email (${updated.email}) keeps working until you open that link.`,
+        });
+      } else {
+        toast.success("Profile updated");
+      }
+    } catch (error) {
+      if (error.status === 503) {
+        await refreshUser();
+        setIsEditing(false);
+        setFeedback({ variant: "warning", title: "Saved, but email not sent", text: error.message });
+      } else if (error.status === 409) {
+        setFieldErrors({ email: error.message || "This email address is already in use." });
+      } else {
+        setFeedback({ variant: "error", title: "Couldn’t save your changes", text: error.message });
+      }
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function handleSave(event) {
-    event.preventDefault();
-    const trimmedName = nameDraft.trim();
-    if (!trimmedName) {
-      setNameError("Full name is required.");
-      setSaveNotice("");
-      return;
+  async function handleResendPending() {
+    if (pendingBusy) return;
+    setPendingBusy("resend");
+    setFeedback(null);
+    try {
+      const result = await resendMyPendingEmailConfirmation();
+      toast.success(result.message || "Confirmation sent");
+    } catch (error) {
+      setFeedback({ variant: "error", title: "Couldn’t resend", text: error.message });
+    } finally {
+      setPendingBusy("");
     }
-    if (trimmedName.length < 2) {
-      setNameError("Full name must be at least 2 characters.");
-      setSaveNotice("");
-      return;
-    }
-    if (trimmedName.length > 100) {
-      setNameError("Full name must be 100 characters or fewer.");
-      setSaveNotice("");
-      return;
-    }
+  }
 
-    setNameDraft(trimmedName);
-    setNameError("");
-    setSaveNotice(
-      "This is a temporary preview only. Profile updates cannot be saved to your account yet."
-    );
+  async function handleCancelPending() {
+    if (pendingBusy) return;
+    setPendingBusy("cancel");
+    setFeedback(null);
+    try {
+      const updated = await cancelMyPendingEmailChange();
+      applyUser(updated);
+      toast.success("Email change cancelled");
+    } catch (error) {
+      setFeedback({ variant: "error", title: "Couldn’t cancel", text: error.message });
+    } finally {
+      setPendingBusy("");
+    }
+  }
+
+  function updatePassword(field) {
+    return (event) => {
+      setPasswords((current) => ({ ...current, [field]: event.target.value }));
+      setPasswordErrors((current) => ({ ...current, [field]: "" }));
+      setPasswordFeedback(null);
+    };
+  }
+
+  async function handlePasswordSubmit(event) {
+    event.preventDefault();
+    if (passwordSaving) return;
+    const errors = validatePasswordChange(passwords);
+    setPasswordErrors(errors);
+    if (Object.keys(errors).length) return;
+
+    setPasswordSaving(true);
+    setPasswordFeedback(null);
+    try {
+      const result = await changeMyPassword({
+        current_password: passwords.current,
+        new_password: passwords.next,
+      });
+      setPasswords({ current: "", next: "", confirm: "" });
+      setPasswordOpen(false);
+      toast.success(result.message || "Password changed");
+    } catch (error) {
+      if (/current password/i.test(error.message || "")) {
+        setPasswordErrors({ current: error.message });
+      } else {
+        setPasswordFeedback({ variant: "error", text: error.message || "Unable to change your password." });
+      }
+    } finally {
+      setPasswordSaving(false);
+    }
   }
 
   function handleLogout() {
@@ -173,405 +235,308 @@ export default function UserProfileSettings({ user }) {
     navigate("/login", { replace: true });
   }
 
-  async function handleGoogleLink(credential) {
-    setGoogleLinkError("");
-    setGoogleLinkNotice("");
-    setGoogleLinking(true);
-    try {
-      const result = await linkGoogleAccount(credential);
-      setGoogleLinked(true);
-      setGoogleLinkNotice(
-        result.message || "Google account linked successfully."
-      );
-    } catch (requestError) {
-      setGoogleLinkError(
-        requestError.message || "Unable to link this Google account."
-      );
-    } finally {
-      setGoogleLinking(false);
-    }
-  }
-
-  function handleGoogleLinkCancelled() {
-    setGoogleLinkError(
-      "Google account linking was cancelled. You can try again when ready."
-    );
-  }
+  const motionProps = {
+    initial: reduced ? false : { opacity: 0, y: 8 },
+    animate: { opacity: 1, y: 0 },
+    exit: reduced ? { opacity: 0 } : { opacity: 0, y: -6 },
+    transition: { duration: reduced ? 0.01 : 0.2, ease: ISHARA_EASE },
+  };
 
   return (
     <UserShell user={user} onLogout={handleLogout} pageTitle="Profile & Settings">
-      <PageHeader
-        eyebrow="Account"
-        title="Profile & Settings"
-        description="View your personal details and manage your account."
-      />
+      <div className="ish-flow ish-profile">
+        <header className="ish-page-head">
+          <h1 className="ds-h1">Profile</h1>
+          <p className="ish-page-lead">Your details, password and preferences.</p>
+        </header>
 
-      {IS_DEMO_MODE && (
-        <div style={{ marginBlockStart: "var(--ds-space-4)" }}>
-          <AdminDemoNotice>
-            Temporary Demo User session (Demo Data — not real authentication). Signing out returns you to the login screen.
-          </AdminDemoNotice>
-        </div>
-      )}
-
-      <StaggerContainer className="ds-profile-layout" stagger={0.07} delay={0.03}>
-        <StaggerItem y={14}>
-          <aside className="ds-identity-card" aria-label="Account summary">
-          {isEditing && picturePreviewUrl ? (
-            <img
-              className="ds-avatar ds-avatar--lg"
-              style={{ objectFit: "cover" }}
-              src={picturePreviewUrl}
-              alt="Temporary profile picture preview"
-              onError={() => {
-                if (picturePreviewRef.current !== picturePreviewUrl) return;
-                clearPicturePreview();
-                setPictureError(
-                  "This image could not be previewed. Choose a different image."
-                );
-              }}
-            />
-          ) : (
-            <Avatar name={isEditing ? nameDraft || fullName : user?.full_name} size="lg" />
-          )}
-
-          <div style={{ minInlineSize: 0, inlineSize: "100%" }}>
-            <h2 className="ds-h3" style={{ wordBreak: "break-word" }}>
-              {isEditing ? nameDraft.trim() || fullName : fullName}
-            </h2>
-            <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)", wordBreak: "break-word" }}>
-              {email}
-            </p>
+        <section className="ish-identity" aria-label="Account summary">
+          <Avatar name={isEditing ? nameDraft || fullName : user?.full_name} size="lg" />
+          <div className="ish-identity-copy">
+            <p className="ish-identity-name">{isEditing ? nameDraft.trim() || fullName : fullName}</p>
+            <p className="ish-identity-email">{email}</p>
+            <div className="ish-cluster ish-identity-badges">
+              {verified !== null && (
+                <span className={`ish-status ${verified ? "ish-status--completed" : "ish-status--processing"}`}>
+                  {verified ? "Email verified" : "Email not verified"}
+                </span>
+              )}
+              {pendingEmail && <span className="ish-status ish-status--processing">Email change pending</span>}
+            </div>
           </div>
-
-          {verified === null ? (
-            <StatusBadge status="Verification status unavailable" tone="neutral" />
-          ) : (
-            <StatusBadge
-              status={verified ? "Email verified" : "Email not verified"}
-              tone={verified ? "success" : "warning"}
-            />
-          )}
-
-          {isEditing ? (
-            <span className="ds-body-sm" style={{ color: "var(--ds-text-muted)" }}>
-              Local preview only
-            </span>
-          ) : (
-            <Button variant="secondary" fullWidth onClick={beginEditing}>
+          {!isEditing && (
+            <Button variant="secondary" onClick={beginEditing} className="ish-identity-edit">
               <Pencil size={16} strokeWidth={2} aria-hidden="true" />
-              <span>Edit Profile</span>
+              <span>Edit</span>
             </Button>
           )}
-          </aside>
-        </StaggerItem>
+        </section>
 
-        <StaggerItem y={14}>
-          <section className="ds-settings-panel">
-            <AnimatePresence mode="wait">
-              {isEditing ? (
-                <motion.form
-                  key="edit-mode"
-                  onSubmit={handleSave}
-                  noValidate
-                  style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-5)" }}
-                  initial={reduced ? false : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  transition={{ duration: reduced ? 0.01 : 0.2, ease: ISHARA_EASE }}
-                >
-              {saveNotice && (
-                <AuthFeedback variant="info" title="Changes are not saved">
-                  <p>{saveNotice}</p>
-                </AuthFeedback>
-              )}
+        {feedback && (
+          <AuthFeedback variant={feedback.variant} title={feedback.title}>
+            <p>{feedback.text}</p>
+          </AuthFeedback>
+        )}
 
-              <div>
-                <h2 className="ds-h3" style={{ marginBlockEnd: "var(--ds-space-3)" }}>
-                  Temporary profile preview
-                </h2>
-                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--ds-space-4)" }}>
-                  <input
-                    ref={pictureInputRef}
-                    id="ish-profile-picture"
-                    className="ds-sr-only"
-                    type="file"
-                    accept="image/*"
-                    onChange={handlePictureChange}
-                  />
-                  <label
-                    className="ds-btn ds-btn--secondary ds-btn--sm"
-                    htmlFor="ish-profile-picture"
-                    style={{ cursor: "pointer" }}
-                  >
-                    <ImageIcon size={16} strokeWidth={1.75} aria-hidden="true" />
-                    <span>Choose picture</span>
-                  </label>
-                  <span className="ds-body-sm" style={{ color: "var(--ds-text-muted)" }}>
-                    Preview only · Avatar initial shown when cleared ({getInitials(nameDraft)})
-                  </span>
-                </div>
-                {pictureError && (
-                  <p
-                    className="ds-field-error"
-                    role="alert"
-                    style={{ marginBlockStart: "var(--ds-space-2)" }}
-                  >
-                    {pictureError}
-                  </p>
-                )}
-              </div>
+        <section className="ish-panel" aria-labelledby="ish-details-title">
+          <div className="ish-panel-head">
+            <h2 id="ish-details-title" className="ish-section-title-sm">
+              <UserRound size={18} strokeWidth={1.9} aria-hidden="true" />
+              Personal details
+            </h2>
+          </div>
 
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(15rem, 1fr))",
-                  gap: "var(--ds-space-4)",
-                }}
-              >
-                <FormField
-                  id="ish-profile-full-name"
-                  label="Full name"
-                  error={nameError}
-                  errorId="ish-profile-name-error"
-                >
-                  <input
-                    className="ds-input"
-                    id="ish-profile-full-name"
-                    name="full_name"
-                    type="text"
-                    autoComplete="name"
-                    maxLength={100}
-                    value={nameDraft}
-                    onChange={(event) => {
-                      setNameDraft(event.target.value);
-                      setNameError("");
-                      setSaveNotice("");
-                    }}
-                    aria-invalid={Boolean(nameError)}
-                    aria-describedby={
-                      nameError ? "ish-profile-name-error" : undefined
-                    }
-                  />
-                </FormField>
+          <AnimatePresence mode="wait" initial={false}>
+            {isEditing ? (
+              <motion.form key="edit" onSubmit={handleSave} noValidate className="ish-stack ish-stack--6" aria-busy={saving} {...motionProps}>
+                <div className="ish-profile-fields">
+                  <FormField id="ish-profile-full-name" label="Full name" error={fieldErrors.name} errorId="ish-profile-name-error">
+                    <input
+                      className="ds-input"
+                      id="ish-profile-full-name"
+                      name="full_name"
+                      type="text"
+                      autoComplete="name"
+                      maxLength={100}
+                      value={nameDraft}
+                      disabled={saving}
+                      onChange={(event) => {
+                        setNameDraft(event.target.value);
+                        setFieldErrors((current) => ({ ...current, name: "" }));
+                      }}
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      aria-describedby={fieldErrors.name ? "ish-profile-name-error" : undefined}
+                    />
+                  </FormField>
 
-                <FormField
-                  id="ish-profile-email"
-                  label="Email address"
-                  helperText="Email address cannot be changed here."
-                >
-                  <input
-                    className="ds-input"
+                  <FormField
                     id="ish-profile-email"
-                    type="email"
-                    value={email}
-                    readOnly
-                    aria-readonly="true"
-                  />
-                </FormField>
-              </div>
+                    label="Email address"
+                    helperText="A new email must be confirmed before it replaces your current one."
+                    error={fieldErrors.email}
+                    errorId="ish-profile-email-error"
+                  >
+                    <input
+                      className="ds-input"
+                      id="ish-profile-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
+                      maxLength={254}
+                      value={emailDraft}
+                      disabled={saving}
+                      onChange={(event) => {
+                        setEmailDraft(event.target.value);
+                        setFieldErrors((current) => ({ ...current, email: "" }));
+                      }}
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      aria-describedby={fieldErrors.email ? "ish-profile-email-error" : undefined}
+                    />
+                  </FormField>
+                </div>
 
-              <p className="ds-body-sm" style={{ color: "var(--ds-text-muted)" }}>
-                Changes are temporary previews. Profile updates are not
-                connected to an account-saving service.
-              </p>
-
-              <div className="ds-form-sticky-bar ds-form-sticky-bar--mobile">
-                <span />
-                <div style={{ display: "flex", gap: "var(--ds-space-3)" }}>
-                  <Button variant="secondary" onClick={cancelEditing}>
+                <div className="ish-form-actions">
+                  <Button variant="secondary" onClick={cancelEditing} disabled={saving}>
                     Cancel
                   </Button>
-                  <Button variant="primary" type="submit">
-                    Save Changes
+                  <Button variant="primary" type="submit" loading={saving} loadingLabel="Saving…">
+                    Save changes
                   </Button>
                 </div>
-              </div>
-                </motion.form>
-              ) : (
-                <motion.div
-                  key="view-mode"
-                  initial={reduced ? false : { opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
-                  transition={{ duration: reduced ? 0.01 : 0.2, ease: ISHARA_EASE }}
+              </motion.form>
+            ) : (
+              <motion.dl key="view" className="ish-detail-list" {...motionProps}>
+                <div>
+                  <dt>Full name</dt>
+                  <dd>{fullName}</dd>
+                </div>
+                <div>
+                  <dt>Email</dt>
+                  <dd>{email}</dd>
+                </div>
+              </motion.dl>
+            )}
+          </AnimatePresence>
+
+          {pendingEmail && !isEditing && (
+            <div className="ish-mt-4">
+              <AuthFeedback variant="warning" title="Confirm your new email">
+                <p>
+                  We sent a link to <strong>{pendingEmail}</strong>. Until you open it, keep signing in with {email}.
+                </p>
+                <div className="ish-cluster ish-mt-4">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleResendPending}
+                    loading={pendingBusy === "resend"}
+                    loadingLabel="Sending…"
+                    disabled={Boolean(pendingBusy)}
+                  >
+                    Resend link
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleCancelPending}
+                    loading={pendingBusy === "cancel"}
+                    loadingLabel="Cancelling…"
+                    disabled={Boolean(pendingBusy)}
+                  >
+                    Cancel change
+                  </Button>
+                </div>
+              </AuthFeedback>
+            </div>
+          )}
+        </section>
+
+        <section className="ish-panel" aria-labelledby="ish-password-title">
+          <div className="ish-panel-head">
+            <h2 id="ish-password-title" className="ish-section-title-sm">
+              <Lock size={18} strokeWidth={1.9} aria-hidden="true" />
+              Password
+            </h2>
+            {!passwordOpen && (
+              <Button variant="secondary" size="sm" onClick={() => setPasswordOpen(true)}>
+                Change
+              </Button>
+            )}
+          </div>
+
+          {passwordFeedback && passwordFeedback.variant === "error" && (
+            <AuthFeedback variant="error">
+              <p>{passwordFeedback.text}</p>
+            </AuthFeedback>
+          )}
+
+          {passwordOpen ? (
+            <form className="ish-stack ish-password-form" onSubmit={handlePasswordSubmit} noValidate aria-busy={passwordSaving}>
+              <PasswordField
+                id="ish-current-password"
+                name="current_password"
+                label="Current password"
+                autoComplete="current-password"
+                value={passwords.current}
+                onChange={updatePassword("current")}
+                showPassword={showPasswords.current}
+                onToggleVisibility={() => setShowPasswords((s) => ({ ...s, current: !s.current }))}
+                disabled={passwordSaving}
+                error={passwordErrors.current}
+                errorId="ish-current-password-error"
+              />
+              <PasswordField
+                id="ish-new-password"
+                name="new_password"
+                label="New password"
+                value={passwords.next}
+                onChange={updatePassword("next")}
+                showPassword={showPasswords.next}
+                onToggleVisibility={() => setShowPasswords((s) => ({ ...s, next: !s.next }))}
+                disabled={passwordSaving}
+                error={passwordErrors.next}
+                errorId="ish-new-password-error"
+                requirements={PASSWORD_REQUIREMENTS}
+              />
+              <PasswordField
+                id="ish-confirm-password"
+                name="confirm_password"
+                label="Confirm new password"
+                value={passwords.confirm}
+                onChange={updatePassword("confirm")}
+                showPassword={showPasswords.confirm}
+                onToggleVisibility={() => setShowPasswords((s) => ({ ...s, confirm: !s.confirm }))}
+                disabled={passwordSaving}
+                error={passwordErrors.confirm}
+                errorId="ish-confirm-password-error"
+              />
+              <div className="ish-form-actions">
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setPasswordOpen(false);
+                    setPasswords({ current: "", next: "", confirm: "" });
+                    setPasswordErrors({});
+                  }}
+                  disabled={passwordSaving}
                 >
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                    <UserRound size={18} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                    <h2 className="ds-h4">Personal information</h2>
-                  </div>
-                  <dl className="ds-dl-grid">
-                    <div>
-                      <dt>Full name</dt>
-                      <dd>{fullName}</dd>
-                    </div>
-                  </dl>
-                  <p>View the personal details on your account.</p>
-                </div>
-              </div>
-
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                    <Mail size={18} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                    <h2 className="ds-h4">Account information</h2>
-                  </div>
-                  <dl className="ds-dl-grid">
-                    <div>
-                      <dt>Email address</dt>
-                      <dd>{email}</dd>
-                    </div>
-                    <div>
-                      <dt>Email verification</dt>
-                      <dd>
-                        {verified === null
-                          ? "Status unavailable"
-                          : verified
-                            ? "Verified"
-                            : "Not verified"}
-                      </dd>
-                    </div>
-                  </dl>
-                </div>
-              </div>
-
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                    <Lock size={18} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                    <h2 className="ds-h4">Password &amp; security</h2>
-                  </div>
-                  <p>
-                    Use the existing password reset flow to choose a new
-                    password for your account.
-                  </p>
-                </div>
-                <Button variant="secondary" size="sm" to="/forgot-password">
-                  Request password reset
+                  Cancel
+                </Button>
+                <Button variant="primary" type="submit" loading={passwordSaving} loadingLabel="Updating…">
+                  Update password
                 </Button>
               </div>
+            </form>
+          ) : (
+            <p className="ish-muted-line">
+              Forgot it?{" "}
+              <Link to="/forgot-password" className="ish-inline-link">
+                Reset by email
+              </Link>
+            </p>
+          )}
+        </section>
 
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                    <ShieldCheck size={18} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                    <h2 className="ds-h4">Google sign-in</h2>
-                  </div>
-                  <p>
-                    Link only the verified Google account that uses this ISHARA
-                    AI email address.
-                  </p>
-                  {googleLinkError && (
-                    <AuthFeedback variant="error">
-                      <p>{googleLinkError}</p>
-                    </AuthFeedback>
-                  )}
-                  {googleLinkNotice && (
-                    <AuthFeedback variant="success">
-                      <p>{googleLinkNotice}</p>
-                    </AuthFeedback>
-                  )}
-                </div>
-
-                {googleLinked ? (
-                  <StatusBadge status="Linked to this account" tone="success" />
-                ) : (
-                  <div style={{ minInlineSize: "14rem", maxInlineSize: "20rem" }}>
-                    <GoogleIdentityButton
-                      className="ish-profile-google-button"
-                      onCredential={handleGoogleLink}
-                      onCancelled={handleGoogleLinkCancelled}
-                      onError={setGoogleLinkError}
-                      onStart={() => {
-                        setGoogleLinkError("");
-                        setGoogleLinkNotice("");
-                      }}
-                      disabled={googleLinking}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <h2 className="ds-h4">Larger text</h2>
-                  <p>Increase text size across your workspace (saved in this browser).</p>
+        <section className="ish-panel" aria-labelledby="ish-prefs-title">
+          <div className="ish-panel-head">
+            <h2 id="ish-prefs-title" className="ish-section-title-sm">
+              <SlidersHorizontal size={18} strokeWidth={1.9} aria-hidden="true" />
+              Preferences
+            </h2>
+          </div>
+          <div className="ish-pref-list">
+            {[
+              { key: "largerText", title: "Larger text", text: "Bigger text across your workspace." },
+              { key: "reduceMotion", title: "Reduce motion", text: "Calmer, still transitions." },
+            ].map((pref) => (
+              <div key={pref.key} className="ish-pref-row">
+                <div>
+                  <p className="ish-pref-title">{pref.title}</p>
+                  <p className="ish-pref-text">{pref.text}</p>
                 </div>
                 <button
                   type="button"
-                  className={`ds-switch ${userPrefs.largerText ? "is-on" : ""}`.trim()}
-                  onClick={() => handleToggleUserPref("largerText")}
+                  className={`ds-switch ${userPrefs[pref.key] ? "is-on" : ""}`.trim()}
+                  onClick={() => handleToggleUserPref(pref.key)}
                   role="switch"
-                  aria-checked={userPrefs.largerText}
-                  aria-label="Larger text"
+                  aria-checked={userPrefs[pref.key]}
+                  aria-label={pref.title}
                 >
                   <span className="ds-switch-track" aria-hidden="true">
                     <span className="ds-switch-thumb" />
                   </span>
-                  <span>{userPrefs.largerText ? "On" : "Off"}</span>
+                  <span>{userPrefs[pref.key] ? "On" : "Off"}</span>
                 </button>
               </div>
+            ))}
+          </div>
+        </section>
 
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <h2 className="ds-h4">Reduce motion</h2>
-                  <p>Prefer still transitions across user workspace views.</p>
-                </div>
-                <button
-                  type="button"
-                  className={`ds-switch ${userPrefs.reduceMotion ? "is-on" : ""}`.trim()}
-                  onClick={() => handleToggleUserPref("reduceMotion")}
-                  role="switch"
-                  aria-checked={userPrefs.reduceMotion}
-                  aria-label="Reduce motion"
-                >
-                  <span className="ds-switch-track" aria-hidden="true">
-                    <span className="ds-switch-thumb" />
-                  </span>
-                  <span>{userPrefs.reduceMotion ? "On" : "Off"}</span>
-                </button>
-              </div>
+        <section className="ish-panel ish-panel--quiet" aria-labelledby="ish-session-title">
+          <div className="ish-pref-row">
+            <div>
+              <h2 id="ish-session-title" className="ish-pref-title">
+                Sign out
+              </h2>
+              <p className="ish-pref-text">End your session on this device.</p>
+            </div>
+            <Button variant="danger-outline" size="sm" onClick={() => setConfirmSignOut(true)}>
+              <LogOut size={16} strokeWidth={2} aria-hidden="true" />
+              <span>Sign out</span>
+            </Button>
+          </div>
+        </section>
+      </div>
 
-              <div className="ds-settings-row">
-                <div className="ds-settings-row-copy">
-                  <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                    <LogOut size={18} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                    <h2 className="ds-h4">Account session</h2>
-                  </div>
-                  <p>
-                    Signing out ends your current ISHARA AI session on this
-                    device.
-                  </p>
-                </div>
-                <Button variant="danger-outline" size="sm" onClick={handleLogout}>
-                  <LogOut size={16} strokeWidth={2} aria-hidden="true" />
-                  <span>Sign out</span>
-                </Button>
-              </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </section>
-        </StaggerItem>
-      </StaggerContainer>
-
-      <p
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--ds-space-2)",
-          marginBlockStart: "var(--ds-space-6)",
-          fontSize: "0.875rem",
-          color: "var(--ds-text-muted)",
-        }}
-      >
-        <CheckCircle2 size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span>
-          Your account details are displayed securely for your current session.
-        </span>
-      </p>
+      <ConfirmDialog
+        open={confirmSignOut}
+        tone="primary"
+        title="Sign out of ISHARA AI?"
+        description="You’ll need to sign in again to use your workspace."
+        confirmLabel="Sign out"
+        onConfirm={handleLogout}
+        onCancel={() => setConfirmSignOut(false)}
+      />
     </UserShell>
   );
 }

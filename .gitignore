@@ -6,3 +6,7 @@ dist/
 __pycache__/
 .venv/
 *.bak
+_ui-check/
+*.zip
+backend/storage/
+.venv-quality/

@@ -4,7 +4,7 @@ import { motion } from "motion/react";
 import AuthFeedback from "../components/AuthFeedback";
 import AuthLayout from "../components/AuthLayout";
 import PrimaryButton from "../components/PrimaryButton";
-import HandTrace from "../components/ds/HandTrace";
+import { CheckCircle2, MailCheck, XCircle } from "lucide-react";
 import Spinner from "../components/ds/Spinner";
 import { ISHARA_EASE, usePrefersReducedMotion } from "../components/ds/MotionPrimitives";
 import { verifyEmail } from "../api/auth";
@@ -77,45 +77,44 @@ function VerifyEmailStatus({ token }) {
   return (
     <AuthLayout>
       <motion.div
-        className="ds-auth-card ish-auth-card ish-simple-auth-card"
+        className="ds-auth-card ish-auth-card ish-simple-auth-card ish-stack ish-stack--6"
         aria-live="polite"
-        style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-5)", animation: "none" }}
+        style={{ animation: "none" }}
         initial={reduced ? false : { opacity: 0, y: 14 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: reduced ? 0.01 : 0.34, ease: ISHARA_EASE }}
       >
-        {isSuccess && (
-          <div style={{ color: "var(--ds-text-link)" }} aria-hidden="true">
-            <HandTrace variant="trail" animated />
-          </div>
-        )}
-
-        <header className="ds-auth-heading" style={{ marginBlockEnd: 0 }}>
-          <h2 className="ds-h2">
+        <header className="ds-auth-heading ish-mb-0">
+          <span
+            className={`ish-auth-icon-badge ${isSuccess ? "ish-auth-icon-badge--success" : !isLoading ? "ish-auth-icon-badge--error" : ""}`.trim()}
+            aria-hidden="true"
+          >
+            {isLoading ? (
+              <MailCheck size={24} strokeWidth={1.9} />
+            ) : isSuccess ? (
+              <CheckCircle2 size={24} strokeWidth={1.9} />
+            ) : (
+              <XCircle size={24} strokeWidth={1.9} />
+            )}
+          </span>
+          <h1 className="ds-h2">
             {isLoading
               ? "Verify your email"
               : isSuccess
                 ? "Email verified"
                 : "Verification unsuccessful"}
-          </h2>
+          </h1>
           <p className="ds-body">
-            {isLoading ? "We’re confirming your email address." : result.message}
+            {isLoading
+              ? "We’re confirming your email address."
+              : isSuccess
+                ? "Your account is ready. You can now sign in."
+                : "We couldn’t confirm this verification link."}
           </p>
         </header>
 
         {isLoading ? (
-          <div
-            role="status"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "var(--ds-space-3)",
-              padding: "var(--ds-space-4)",
-              backgroundColor: "var(--ds-bg-sunken)",
-              borderRadius: "var(--ds-radius-md)",
-              color: "var(--ds-text-primary)",
-            }}
-          >
+          <div role="status" className="ish-auth-status">
             <Spinner size="md" />
             <span>Verifying your email…</span>
           </div>

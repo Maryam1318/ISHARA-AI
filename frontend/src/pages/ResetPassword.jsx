@@ -104,14 +104,14 @@ function ResetPasswordForm({ token }) {
         transition={{ duration: reduced ? 0.01 : 0.34, ease: ISHARA_EASE }}
       >
         <header className="ds-auth-heading">
-          <h2 className="ds-h2">Reset your password</h2>
+          <h1 className="ds-h2">Reset your password</h1>
           <p className="ds-body">
             Choose a new password for your Ishara AI account.
           </p>
         </header>
 
         {successMessage ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-5)" }}>
+          <div className="ish-stack ish-stack--6">
             <AuthFeedback variant="success">
               <p>{successMessage}</p>
             </AuthFeedback>
@@ -184,13 +184,7 @@ function ResetPasswordForm({ token }) {
         )}
 
         {!successMessage && (
-          <p
-            style={{
-              marginBlockStart: "var(--ds-space-6)",
-              textAlign: "center",
-              fontSize: "0.9375rem",
-            }}
-          >
+          <p className="ish-auth-link-row">
             <Link to="/login">Return to sign in</Link>
           </p>
         )}

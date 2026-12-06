@@ -3,3 +3,7 @@ __pycache__/
 .env
 uploads/
 private_uploads/
+
+# Phase 2: private video storage and quality worker venv
+storage/
+.venv-quality/

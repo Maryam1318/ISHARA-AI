@@ -1,6 +1,7 @@
 // Frontend-only Demo Mode store for ISHARA AI.
 // Demo Mode is controlled by VITE_DEMO_MODE in .env.local (see src/api/config.js).
 import { IS_DEMO_MODE } from "./config";
+import { demoVideoSummary } from "./demoVideos";
 export { IS_DEMO_MODE };
 
 const DEMO_SESSION_KEY = "ishara_demo_session";
@@ -765,6 +766,7 @@ export function demoGetDashboardSummary() {
     active_users: users.filter((u) => u.status === "active" && u.is_verified).length,
     pending_users: users.filter((u) => u.status === "pending" || !u.is_verified).length,
     admin_users: users.filter((u) => u.role === "admin").length,
+    videos: demoVideoSummary(),
   };
 }
 

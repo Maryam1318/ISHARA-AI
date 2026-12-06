@@ -81,6 +81,16 @@ class UserResponse(BaseModel):
     email: EmailStr
     role: str
     is_verified: bool
+    pending_email: str | None = None
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 class AdminUserResponse(BaseModel):
@@ -93,6 +103,7 @@ class AdminUserResponse(BaseModel):
     status: Literal["active", "pending", "suspended"]
     is_verified: bool
     created_at: datetime
+    pending_email: str | None = None
 
 
 class AdminUserUpdate(BaseModel):

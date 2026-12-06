@@ -1,17 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" fill="none">
-  <defs>
-    <linearGradient id="ishara-ss-bg" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3399FF" />
-      <stop offset="100%" stop-color="#0044CC" />
-    </linearGradient>
-  </defs>
-  <rect width="36" height="36" rx="9" fill="url(#ishara-ss-bg)" />
-  <path
-    d="M7 24C10.5 14 15.5 10 19.5 13C22.8 15.5 17 22.5 14 19.5C11.4 16.9 18.2 10.5 25.5 14"
-    stroke="#FFFFFF"
-    stroke-width="2.5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
-  <circle cx="27.5" cy="14.5" r="2.75" stroke="#85CCFF" stroke-width="2.2" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -1 80 80">
+  <rect x="0" y="0" width="72" height="62" rx="18" fill="#0B84B4"/>
+  <path d="M10 52 L8 76 L32 60 Z" fill="#0B84B4"/>
+  <rect x="30" y="23" width="11" height="28" rx="5.5" fill="#FFFFFF"/>
+  <rect x="39" y="35" width="13" height="17" rx="6.5" fill="#FFFFFF"/>
+  <circle cx="35.5" cy="14" r="5.5" fill="#FFD84D"/>
+  <path d="M54 12 q9 7 4 18" fill="none" stroke="#2FC7A3" stroke-width="3" stroke-linecap="round"/>
 </svg>

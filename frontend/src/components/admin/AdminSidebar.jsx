@@ -1,7 +1,9 @@
-import { NavLink } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { NavLink, useLocation } from "react-router-dom";
 import {
   Activity,
   BookOpenText,
+  Clapperboard,
   Hand,
   LayoutDashboard,
   ScrollText,
@@ -10,7 +12,8 @@ import {
   X,
 } from "lucide-react";
 import Drawer from "../ds/Drawer";
-import HandTrace from "../ds/HandTrace";
+import Logo from "../ds/Logo";
+import { adminListVideos } from "../../api/videos";
 import { NavActiveIndicator } from "../ds/MotionPrimitives";
 
 const NAV_GROUPS = [
@@ -34,6 +37,12 @@ const NAV_GROUPS = [
     ],
   },
   {
+    group: "Review",
+    items: [
+      { label: "Video submissions", path: "/admin/video-submissions", Icon: Clapperboard, badge: "videos" },
+    ],
+  },
+  {
     group: "Operations",
     items: [
       { label: "System logs", path: "/admin/system-logs", Icon: ScrollText },
@@ -48,7 +57,7 @@ const NAV_GROUPS = [
   },
 ];
 
-function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false }) {
+function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false, badges = {} }) {
   const layoutId = isDrawer ? "admin-drawer-active" : "admin-sidebar-active";
 
   return (
@@ -57,26 +66,9 @@ function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false }) {
         className="ds-admin-brand"
         style={{ justifyContent: isDrawer ? "space-between" : "flex-start" }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", minInlineSize: 0 }}>
-          <span className="ds-logo-badge" aria-hidden="true">
-            <HandTrace variant="mark" />
-          </span>
-          <div className="ds-admin-brand-text">
-            <h2
-              style={{
-                fontFamily: "var(--ds-font-display)",
-                fontWeight: 700,
-                fontSize: "1.375rem",
-                letterSpacing: "-0.02em",
-                textTransform: "lowercase",
-                color: "var(--ds-text-primary)",
-                lineHeight: 1.05,
-              }}
-            >
-              ishara<span style={{ color: "var(--ds-bg-brand)" }}>.ai</span>
-            </h2>
-            <span className="ds-admin-brand-eyebrow">ADMIN</span>
-          </div>
+        <div style={{ display: "flex", alignItems: "center", minInlineSize: 0 }}>
+          <Logo to="/admin" surface="light" ariaLabel="ISHARA AI admin home" />
+          <span className="ds-admin-brand-eyebrow">ADMIN</span>
         </div>
 
         {isDrawer && (
@@ -95,7 +87,7 @@ function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false }) {
         {NAV_GROUPS.map(({ group, items }) => (
           <div className="ds-admin-group" key={group}>
             <span className="ds-admin-group-label">{group}</span>
-            {items.map(({ label, path, Icon, end }) => (
+            {items.map(({ label, path, Icon, end, badge }) => (
               <NavLink
                 key={path}
                 to={path}
@@ -117,6 +109,11 @@ function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false }) {
                     )}
                     <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
                     <span className="ds-admin-nav-text">{label}</span>
+                    {badge && badges[badge] > 0 && (
+                      <span className="ish-nav-count ds-tabular" aria-label={`${badges[badge]} new`}>
+                        {badges[badge]}
+                      </span>
+                    )}
                   </>
                 )}
               </NavLink>
@@ -128,11 +125,27 @@ function SidebarContent({ onNavigate, onCloseMobile, isDrawer = false }) {
   );
 }
 
+function useVideoBadge() {
+  const location = useLocation();
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    adminListVideos({ pageSize: 1 })
+      .then((res) => alive && setCount((res.counts?.accepted || 0) + (res.counts?.under_review || 0)))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [location.pathname]);
+  return count;
+}
+
 function AdminSidebar({ mobileOpen = false, onCloseMobile }) {
+  const badges = { videos: useVideoBadge() };
   return (
     <>
       <aside className="ds-admin-sidebar-desktop" aria-label="Admin sidebar">
-        <SidebarContent />
+        <SidebarContent badges={badges} />
       </aside>
 
       <Drawer
@@ -142,6 +155,7 @@ function AdminSidebar({ mobileOpen = false, onCloseMobile }) {
       >
         <SidebarContent
           isDrawer
+          badges={badges}
           onCloseMobile={onCloseMobile}
           onNavigate={onCloseMobile}
         />

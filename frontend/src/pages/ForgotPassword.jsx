@@ -60,7 +60,7 @@ export default function ForgotPassword() {
         transition={{ duration: reduced ? 0.01 : 0.34, ease: ISHARA_EASE }}
       >
         <header className="ds-auth-heading">
-          <h2 className="ds-h2">Forgot your password?</h2>
+          <h1 className="ds-h2">Forgot your password?</h1>
           <p className="ds-body">
             Enter your email address and we’ll send password reset instructions.
           </p>
@@ -117,13 +117,7 @@ export default function ForgotPassword() {
           </form>
         )}
 
-        <p
-          style={{
-            marginBlockStart: "var(--ds-space-6)",
-            textAlign: "center",
-            fontSize: "0.9375rem",
-          }}
-        >
+        <p className="ish-auth-link-row">
           <Link to="/login">Return to sign in</Link>
         </p>
       </motion.div>

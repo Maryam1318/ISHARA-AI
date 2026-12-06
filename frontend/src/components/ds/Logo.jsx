@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import HandTrace from "./HandTrace";
+import IsharaMark from "../brand/IsharaMark";
 
 export default function Logo({
   to,
@@ -11,8 +11,8 @@ export default function Logo({
 
   const inner = (
     <>
-      <span className="ds-logo-badge" aria-hidden="true">
-        <HandTrace variant="mark" />
+      <span className="ds-logo-badge ds-logo-badge--mark" aria-hidden="true">
+        <IsharaMark size={30} tone={isLight ? "brand" : "inverse"} />
       </span>
       <span className="ds-logo-wordmark">
         ishara<span className="ds-logo-dotai">.ai</span>
