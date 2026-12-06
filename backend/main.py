@@ -1,7 +1,11 @@
 import os
 import hashlib
+import html
+import logging
 import secrets
 import smtplib
+import socket
+import ssl
 
 from email.message import EmailMessage
 from datetime import datetime, timedelta, timezone
@@ -14,6 +18,7 @@ from fastapi import (
     FastAPI,
     HTTPException,
     Query,
+    Response,
     UploadFile,
     File,
     status,
@@ -34,6 +39,7 @@ from models import (
     PSLDictionary,
     KnowledgeArticle,
     ProcessingActivity,
+    VideoSubmission,
     Base,
 )
 from schemas import (
@@ -42,6 +48,7 @@ from schemas import (
     ForgotPasswordRequest,
     ResetPasswordRequest,
     VerifyEmailRequest,
+    ResendVerificationRequest,
     UserResponse,
     AdminUserResponse,
     AdminUserUpdate,
@@ -184,100 +191,278 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def send_email(recipient: str, subject: str, body: str):
-    if not SMTP_EMAIL or not SMTP_APP_PASSWORD:
-        raise RuntimeError("SMTP email configuration is missing.")
+SMTP_TIMEOUT_SECONDS = 20
+VERIFICATION_TOKEN_HOURS = 24
+PENDING_EMAIL_TOKEN_HOURS = 24
+RESEND_COOLDOWN_SECONDS = 60
+
+email_logger = logging.getLogger("ishara.email")
+
+
+class EmailDeliveryError(RuntimeError):
+    """An email could not be sent.
+
+    The message and the list of settings never contain configuration values,
+    only the names of the .env settings that are worth checking.
+    """
+
+    def __init__(self, reason: str, settings_to_check: list[str]):
+        super().__init__(reason)
+        self.reason = reason
+        self.settings_to_check = settings_to_check
+
+    def describe(self) -> str:
+        names = ", ".join(self.settings_to_check) or "SMTP settings"
+        return f"{self.reason} Check these .env settings: {names}."
+
+
+def send_email(
+    recipient: str,
+    subject: str,
+    text_body: str,
+    html_body: str | None = None,
+):
+    missing = [
+        name
+        for name, value in (
+            ("SMTP_EMAIL", SMTP_EMAIL),
+            ("SMTP_APP_PASSWORD", SMTP_APP_PASSWORD),
+        )
+        if not value
+    ]
+    if missing:
+        raise EmailDeliveryError("SMTP settings are missing.", missing)
 
     message = EmailMessage()
     message["Subject"] = subject
-    message["From"] = SMTP_EMAIL
+    message["From"] = f"ISHARA AI <{SMTP_EMAIL}>"
     message["To"] = recipient
-    message.set_content(body)
+    message.set_content(text_body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
 
-    with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
-        server.starttls()
-        server.login(SMTP_EMAIL, SMTP_APP_PASSWORD.replace(" ", ""))
-        server.send_message(message)
+    try:
+        if SMTP_PORT == 465:
+            server = smtplib.SMTP_SSL(
+                SMTP_SERVER,
+                SMTP_PORT,
+                timeout=SMTP_TIMEOUT_SECONDS,
+                context=ssl.create_default_context(),
+            )
+        else:
+            server = smtplib.SMTP(
+                SMTP_SERVER,
+                SMTP_PORT,
+                timeout=SMTP_TIMEOUT_SECONDS,
+            )
+
+        with server:
+            if SMTP_PORT != 465:
+                server.starttls(context=ssl.create_default_context())
+            server.login(SMTP_EMAIL, SMTP_APP_PASSWORD.replace(" ", ""))
+            server.send_message(message)
+
+    except smtplib.SMTPAuthenticationError:
+        raise EmailDeliveryError(
+            "The email server rejected the sign-in (wrong address or app password).",
+            ["SMTP_EMAIL", "SMTP_APP_PASSWORD"],
+        ) from None
+    except smtplib.SMTPRecipientsRefused:
+        raise EmailDeliveryError(
+            "The email server refused the recipient address.",
+            [],
+        ) from None
+    except (socket.gaierror, smtplib.SMTPConnectError, ConnectionRefusedError):
+        raise EmailDeliveryError(
+            "Could not reach the email server.",
+            ["SMTP_SERVER", "SMTP_PORT"],
+        ) from None
+    except (TimeoutError, socket.timeout):
+        raise EmailDeliveryError(
+            "The email server did not respond in time.",
+            ["SMTP_SERVER", "SMTP_PORT"],
+        ) from None
+    except ssl.SSLError:
+        raise EmailDeliveryError(
+            "A secure connection to the email server failed.",
+            ["SMTP_PORT", "SMTP_SERVER"],
+        ) from None
+    except (smtplib.SMTPException, OSError):
+        raise EmailDeliveryError(
+            "The email server returned an error.",
+            ["SMTP_SERVER", "SMTP_PORT", "SMTP_EMAIL"],
+        ) from None
+
+
+def build_email(
+    *,
+    name: str,
+    heading: str,
+    intro: str,
+    button_label: str,
+    link: str,
+    expiry_note: str,
+    ignore_note: str,
+) -> tuple[str, str]:
+    """Return (plain_text, html) versions of a branded transactional email."""
+    safe_name = html.escape(name or "there")
+    safe_link = html.escape(link, quote=True)
+
+    text_body = (
+        f"Hello {name or 'there'},\n\n"
+        f"{intro}\n\n"
+        f"{button_label}:\n{link}\n\n"
+        f"{expiry_note}\n\n"
+        f"{ignore_note}\n\n"
+        "— ISHARA AI"
+    )
+
+    html_body = f"""\
+<!doctype html>
+<html lang="en">
+  <body style="margin:0;padding:0;background:#f2ebdd;font-family:Segoe UI,Arial,sans-serif;color:#193445;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2ebdd;padding:32px 12px;">
+      <tr>
+        <td align="center">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #dce4e6;">
+            <tr>
+              <td style="background:#0b84b4;padding:20px 28px;color:#ffffff;font-size:20px;font-weight:800;letter-spacing:-0.01em;">
+                ishara<span style="color:#ffd84d;">.ai</span>
+              </td>
+            </tr>
+            <tr>
+              <td style="padding:28px;">
+                <h1 style="margin:0 0 12px;font-size:22px;line-height:1.3;color:#193445;">{html.escape(heading)}</h1>
+                <p style="margin:0 0 8px;font-size:15px;line-height:1.6;">Hello {safe_name},</p>
+                <p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#344c59;">{html.escape(intro)}</p>
+                <p style="margin:0 0 24px;">
+                  <a href="{safe_link}" style="display:inline-block;background:#0b84b4;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 22px;border-radius:10px;">{html.escape(button_label)}</a>
+                </p>
+                <p style="margin:0 0 6px;font-size:13px;color:#52646e;">If the button does not work, copy this link into your browser:</p>
+                <p style="margin:0 0 20px;font-size:13px;word-break:break-all;"><a href="{safe_link}" style="color:#076b94;">{safe_link}</a></p>
+                <p style="margin:0 0 6px;font-size:13px;color:#52646e;">{html.escape(expiry_note)}</p>
+                <p style="margin:0;font-size:13px;color:#52646e;">{html.escape(ignore_note)}</p>
+              </td>
+            </tr>
+          </table>
+          <p style="margin:16px 0 0;font-size:12px;color:#52646e;">ISHARA AI · Pakistan Sign Language communication platform</p>
+        </td>
+      </tr>
+    </table>
+  </body>
+</html>
+"""
+    return text_body, html_body
+
+
+def frontend_link(path: str, token: str) -> str:
+    return f"{FRONTEND_URL.rstrip('/')}{path}?{urlencode({'token': token})}"
 
 
 def send_verification_email(user: User, token: str):
-    query = urlencode({"token": token})
-    verification_link = (
-        f"{FRONTEND_URL.rstrip('/')}/verify-email?{query}"
+    text_body, html_body = build_email(
+        name=user.full_name,
+        heading="Verify your email address",
+        intro="Welcome to ISHARA AI! Please confirm that this is your email address to activate your account.",
+        button_label="Verify my email",
+        link=frontend_link("/verify-email", token),
+        expiry_note=f"This link expires in {VERIFICATION_TOKEN_HOURS} hours.",
+        ignore_note="If you did not create an ISHARA AI account, you can ignore this email.",
     )
+    send_email(user.email, "Verify your ISHARA AI account", text_body, html_body)
 
-    body = f"""
-Hello {user.full_name},
 
-Welcome to ISHARA AI!
-
-Please verify your email address by opening this link:
-
-{verification_link}
-
-This link expires in 24 hours.
-
-If you did not create this account, please ignore this email.
-"""
-
-    send_email(
-        user.email,
-        "Verify your ISHARA AI account",
-        body,
+def send_email_change_confirmation(user: User, new_email: str, token: str):
+    text_body, html_body = build_email(
+        name=user.full_name,
+        heading="Confirm your new email address",
+        intro="You asked to change the email address on your ISHARA AI account to this address. Your current email keeps working until you confirm.",
+        button_label="Confirm new email",
+        link=frontend_link("/verify-email", token),
+        expiry_note=f"This link expires in {PENDING_EMAIL_TOKEN_HOURS} hours.",
+        ignore_note="If you did not request this change, ignore this email and your account will stay as it is.",
     )
+    send_email(new_email, "Confirm your new ISHARA AI email address", text_body, html_body)
 
 
 def send_password_reset_email(user: User, token: str):
-    query = urlencode({"token": token})
-    reset_link = (
-        f"{FRONTEND_URL.rstrip('/')}/reset-password?{query}"
+    text_body, html_body = build_email(
+        name=user.full_name,
+        heading="Reset your password",
+        intro="We received a request to reset the password for your ISHARA AI account.",
+        button_label="Choose a new password",
+        link=frontend_link("/reset-password", token),
+        expiry_note="This link expires in 30 minutes.",
+        ignore_note="If you did not request a password reset, you can ignore this email.",
     )
+    send_email(user.email, "Reset your ISHARA AI password", text_body, html_body)
 
-    body = f"""
-Hello {user.full_name},
-
-We received a request to reset your ISHARA AI password.
-
-Open this link to choose a new password:
-
-{reset_link}
-
-This link expires in 30 minutes.
-
-If you did not request a password reset, ignore this email.
-"""
-
-    send_email(
-        user.email,
-        "Reset your ISHARA AI password",
-        body,
-    )
 
 def send_admin_invitation_email(user: User, token: str):
-    query = urlencode({"token": token})
-    invitation_link = (
-        f"{FRONTEND_URL.rstrip('/')}/reset-password?{query}"
+    text_body, html_body = build_email(
+        name=user.full_name,
+        heading="You're invited to ISHARA AI",
+        intro="An administrator has created an ISHARA AI account for you. Set your password to get started.",
+        button_label="Set my password",
+        link=frontend_link("/reset-password", token),
+        expiry_note="This invitation link expires in 24 hours.",
+        ignore_note="If you were not expecting this invitation, you can ignore this email.",
+    )
+    send_email(user.email, "Your ISHARA AI account invitation", text_body, html_body)
+
+
+def deliver_email(db: Session, source: str, send, *args) -> bool:
+    """Send an email; on failure log which .env settings to check and return False."""
+    try:
+        send(*args)
+        return True
+    except EmailDeliveryError as error:
+        email_logger.error("Email delivery failed (%s): %s", source, error.describe())
+        record_system_log(
+            db=db,
+            severity="ERROR",
+            event="Email delivery failed",
+            source=source,
+            details=error.describe(),
+        )
+        return False
+    except Exception:
+        email_logger.exception("Unexpected email error (%s).", source)
+        record_system_log(
+            db=db,
+            severity="ERROR",
+            event="Email delivery failed",
+            source=source,
+            details="Unexpected error while sending email. Check SMTP_SERVER and SMTP_PORT.",
+        )
+        return False
+
+
+def as_utc(value: datetime | None) -> datetime | None:
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
+def issue_verification_token(user: User) -> str:
+    token, token_hash = generate_secure_token()
+    user.verification_token_hash = token_hash
+    user.verification_token_expires = datetime.now(timezone.utc) + timedelta(
+        hours=VERIFICATION_TOKEN_HOURS
+    )
+    return token
+
+
+def sent_recently(expires: datetime | None, lifetime_hours: int) -> bool:
+    """True when a link with this expiry was issued less than the cooldown ago."""
+    expires = as_utc(expires)
+    if expires is None:
+        return False
+    issued_at = expires - timedelta(hours=lifetime_hours)
+    return datetime.now(timezone.utc) - issued_at < timedelta(
+        seconds=RESEND_COOLDOWN_SECONDS
     )
 
-    body = f"""
-Hello {user.full_name},
-
-An administrator has created an ISHARA AI account for you.
-
-Please open the following link to set your password:
-
-{invitation_link}
-
-This invitation link expires in 24 hours.
-
-If you were not expecting this invitation, please ignore this email.
-"""
-
-    send_email(
-        user.email,
-        "Your ISHARA AI account invitation",
-        body,
-    )
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
@@ -412,35 +597,66 @@ def health_check():
 @app.post("/api/auth/signup", status_code=status.HTTP_201_CREATED)
 def signup(
     request: SignupRequest,
+    response: Response,
     db: Session = Depends(get_db),
 ):
+    email = str(request.email).lower()
     existing_user = (
         db.query(User)
-        .filter(func.lower(User.email) == str(request.email).lower())
+        .filter(func.lower(User.email) == email)
         .first()
     )
 
-    if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This email is already registered.",
+    if existing_user is not None:
+        can_resend = (
+            not existing_user.is_verified
+            and existing_user.password_hash is not None
+            and existing_user.status == "active"
         )
+        if not can_resend:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=(
+                    "This email is already registered. Sign in, or use "
+                    "“Forgot password” if you can’t remember your password."
+                ),
+            )
 
-    token, token_hash = generate_secure_token()
+        # Registered but never verified: send a fresh link instead of a dead end.
+        response.status_code = status.HTTP_200_OK
+        email_sent = False
+        if not sent_recently(
+            existing_user.verification_token_expires, VERIFICATION_TOKEN_HOURS
+        ):
+            token = issue_verification_token(existing_user)
+            db.commit()
+            email_sent = deliver_email(
+                db, "auth.signup.resend", send_verification_email, existing_user, token
+            )
+        return {
+            "status": "pending_verification",
+            "email": existing_user.email,
+            "email_sent": email_sent,
+            "message": (
+                "This email is already registered but not verified yet. "
+                + (
+                    "We’ve sent a new verification link."
+                    if email_sent
+                    else "Use “Resend verification email” to get a new link."
+                )
+            ),
+        }
 
     new_user = User(
         full_name=request.full_name,
-        email=str(request.email),
+        email=email,
         password_hash=password_hash.hash(request.password),
         role="user",
         status="active",
         is_verified=False,
         failed_login_attempts=0,
-        verification_token_hash=token_hash,
-        verification_token_expires=(
-            datetime.now(timezone.utc) + timedelta(hours=24)
-        ),
     )
+    token = issue_verification_token(new_user)
 
     try:
         db.add(new_user)
@@ -461,20 +677,75 @@ def signup(
             detail="Unable to create your account.",
         )
 
-    try:
-        send_verification_email(new_user, token)
+    email_sent = deliver_email(
+        db, "auth.signup", send_verification_email, new_user, token
+    )
 
-    except Exception:
-        # Keep the account pending so verification can be retried.
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Account created, but verification email could not be sent. Please contact support.",
-        )
+    record_system_log(
+        db=db,
+        severity="INFO",
+        event="User signed up",
+        source="auth.signup",
+        details=f"User ID {new_user.id} registered (verification email sent: {email_sent}).",
+    )
 
     return {
         "status": "success",
-        "message": "Account created. Please check your email to verify your account.",
+        "email": new_user.email,
+        "email_sent": email_sent,
+        "message": (
+            "Account created. Please check your email to verify your account."
+            if email_sent
+            else (
+                "Account created, but we couldn’t send the verification email "
+                "right now. Use “Resend verification email” to try again."
+            )
+        ),
     }
+
+
+@app.post("/api/auth/resend-verification")
+def resend_verification(
+    request: ResendVerificationRequest,
+    db: Session = Depends(get_db),
+):
+    generic_response = {
+        "status": "success",
+        "message": (
+            "If this email belongs to an account that still needs verification, "
+            "a new link is on its way. Check your inbox and spam folder."
+        ),
+    }
+
+    user = (
+        db.query(User)
+        .filter(func.lower(User.email) == str(request.email).lower())
+        .first()
+    )
+
+    if (
+        user is None
+        or user.is_verified
+        or user.password_hash is None
+        or user.status != "active"
+    ):
+        return generic_response
+
+    if sent_recently(user.verification_token_expires, VERIFICATION_TOKEN_HOURS):
+        return generic_response
+
+    token = issue_verification_token(user)
+    db.commit()
+
+    if not deliver_email(
+        db, "auth.resend_verification", send_verification_email, user, token
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We couldn’t send the email right now. Please try again in a few minutes.",
+        )
+
+    return generic_response
 
 
 @app.post("/api/auth/verify-email")
@@ -484,28 +755,100 @@ def verify_email(
 ):
     token_hash = hash_token(request.token)
 
+    # 1) Account verification link
     user = (
         db.query(User)
         .filter(User.verification_token_hash == token_hash)
         .first()
     )
+    if user is not None:
+        if is_token_expired(user.verification_token_expires):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "This verification link has expired. Request a new one "
+                    "from the sign-in page."
+                ),
+            )
 
-    if user is None or is_token_expired(user.verification_token_expires):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid or expired verification link.",
+        user.is_verified = True
+        user.verification_token_hash = None
+        user.verification_token_expires = None
+        db.commit()
+
+        record_system_log(
+            db=db,
+            severity="INFO",
+            event="Email verified",
+            source="auth.verify_email",
+            details=f"User ID {user.id} verified their email address.",
         )
+        return {
+            "status": "success",
+            "type": "account",
+            "message": "Email verified successfully. You can now sign in.",
+        }
 
-    user.is_verified = True
-    user.verification_token_hash = None
-    user.verification_token_expires = None
+    # 2) Email-change confirmation link
+    user = (
+        db.query(User)
+        .filter(User.pending_email_token_hash == token_hash)
+        .first()
+    )
+    if user is not None and user.pending_email:
+        if is_token_expired(user.pending_email_token_expires):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "This confirmation link has expired. Request a new one "
+                    "from your profile page."
+                ),
+            )
 
-    db.commit()
+        new_email = user.pending_email.lower()
+        taken = (
+            db.query(User)
+            .filter(func.lower(User.email) == new_email, User.id != user.id)
+            .first()
+        )
+        if taken is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email address is already in use by another account.",
+            )
 
-    return {
-        "status": "success",
-        "message": "Email verified successfully.",
-    }
+        user.email = new_email
+        user.is_verified = True
+        user.pending_email = None
+        user.pending_email_token_hash = None
+        user.pending_email_token_expires = None
+
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This email address is already in use by another account.",
+            )
+
+        record_system_log(
+            db=db,
+            severity="INFO",
+            event="Email address changed",
+            source="auth.verify_email",
+            details=f"User ID {user.id} confirmed a new email address.",
+        )
+        return {
+            "status": "success",
+            "type": "email_change",
+            "message": "Your new email address is confirmed. Use it the next time you sign in.",
+        }
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="This link is invalid or has already been used.",
+    )
 
 
 @app.post("/api/auth/login")
@@ -646,13 +989,12 @@ def forgot_password(
 
     db.commit()
 
-    try:
-        send_password_reset_email(user, token)
-
-    except Exception:
+    if not deliver_email(
+        db, "auth.forgot_password", send_password_reset_email, user, token
+    ):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Unable to send the password reset email right now.",
+            detail="Unable to send the password reset email right now. Please try again in a few minutes.",
         )
 
     return generic_response
@@ -705,64 +1047,43 @@ def update_my_profile(
     db: Session = Depends(get_db),
 ):
     new_email = str(request.email).lower()
-    email_changed = new_email != user.email.lower()
+    user.full_name = request.full_name
 
-    if email_changed:
+    wants_new_email = (
+        new_email != user.email.lower()
+        and new_email != (user.pending_email or "").lower()
+    )
+
+    if new_email == user.email.lower():
+        # Typing the current email again cancels any pending change.
+        user.pending_email = None
+        user.pending_email_token_hash = None
+        user.pending_email_token_expires = None
+
+    token = None
+    if wants_new_email:
         duplicate_email = (
             db.query(User)
-            .filter(
-                func.lower(User.email) == new_email,
-                User.id != user.id,
-            )
+            .filter(func.lower(User.email) == new_email, User.id != user.id)
             .first()
         )
-
         if duplicate_email:
+            db.rollback()
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This email address is already in use.",
             )
 
-        # Require verification of the new email address.
         token, token_hash = generate_secure_token()
-
-        user.full_name = request.full_name
-        user.email = new_email
-        user.is_verified = False
-        user.verification_token_hash = token_hash
-        user.verification_token_expires = (
-            datetime.now(timezone.utc) + timedelta(hours=24)
+        user.pending_email = new_email
+        user.pending_email_token_hash = token_hash
+        user.pending_email_token_expires = datetime.now(timezone.utc) + timedelta(
+            hours=PENDING_EMAIL_TOKEN_HOURS
         )
-
-        try:
-            send_verification_email(user, token)
-            db.commit()
-            db.refresh(user)
-
-        except HTTPException:
-            db.rollback()
-            raise
-
-        except Exception:
-            db.rollback()
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Unable to send verification email. Profile was not changed.",
-            )
-
-        return user
-
-    user.full_name = request.full_name
 
     try:
         db.commit()
         db.refresh(user)
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This email address is already in use.",
-        )
     except SQLAlchemyError:
         db.rollback()
         raise HTTPException(
@@ -770,7 +1091,81 @@ def update_my_profile(
             detail="Unable to update your profile.",
         )
 
+    if token is not None and not deliver_email(
+        db,
+        "auth.profile.email_change",
+        send_email_change_confirmation,
+        user,
+        new_email,
+        token,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Your changes were saved and the new email is pending, but we "
+                "couldn’t send the confirmation email. Use “Resend” to try again."
+            ),
+        )
+
     return user
+
+
+@app.post("/api/auth/me/pending-email/resend")
+def resend_pending_email_confirmation(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not user.pending_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="There is no pending email change to confirm.",
+        )
+
+    if sent_recently(user.pending_email_token_expires, PENDING_EMAIL_TOKEN_HOURS):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="A confirmation email was sent a moment ago. Please wait a minute before trying again.",
+        )
+
+    token, token_hash = generate_secure_token()
+    user.pending_email_token_hash = token_hash
+    user.pending_email_token_expires = datetime.now(timezone.utc) + timedelta(
+        hours=PENDING_EMAIL_TOKEN_HOURS
+    )
+    db.commit()
+
+    if not deliver_email(
+        db,
+        "auth.profile.email_change_resend",
+        send_email_change_confirmation,
+        user,
+        user.pending_email,
+        token,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="We couldn’t send the email right now. Please try again in a few minutes.",
+        )
+
+    return {
+        "status": "success",
+        "message": f"A new confirmation link was sent to {user.pending_email}.",
+    }
+
+
+@app.delete("/api/auth/me/pending-email", response_model=UserResponse)
+def cancel_pending_email_change(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    user.pending_email = None
+    user.pending_email_token_hash = None
+    user.pending_email_token_expires = None
+    db.commit()
+    db.refresh(user)
+    return user
+
+
 @app.patch("/api/auth/me/password")
 def change_my_password(
     request: ChangePasswordRequest,
@@ -970,7 +1365,7 @@ def update_admin_user(
         )
 
     user.full_name = request.full_name
-    user.email = str(request.email)
+    user.email = str(request.email).lower()
     user.role = request.role
     user.status = request.status
 
@@ -1150,6 +1545,7 @@ def get_admin_dashboard_summary(
         "admin_users": admin_users,
         "translations": None,
         "active_today": None,
+        "videos": video_summary(db),
     }
 
 # ==========================================
@@ -1811,13 +2207,14 @@ TRANSLATION_DIR = BASE_DIR / "private_uploads" / "translation_inputs"
 TRANSLATION_DIR.mkdir(parents=True, exist_ok=True)
 
 TRANSLATION_MAX_BYTES = 250 * 1024 * 1024  # same limit as the frontend
-TRANSLATION_EXTENSIONS = {".mp4", ".webm", ".avi"}
+TRANSLATION_EXTENSIONS = {".mp4", ".webm", ".avi", ".mov"}
 TRANSLATION_CONTENT_TYPES = {
     "video/mp4",
     "video/webm",
     "video/x-msvideo",
     "video/avi",
     "video/msvideo",
+    "video/quicktime",
 }
 
 
@@ -1825,6 +2222,8 @@ def looks_like_video(header: bytes, extension: str) -> bool:
     """Check real file signature instead of trusting the browser's headers."""
     if extension == ".mp4":
         return len(header) >= 12 and header[4:8] == b"ftyp"
+    if extension == ".mov":
+        return len(header) >= 8 and header[4:8] in {b"ftyp", b"moov", b"mdat", b"wide", b"free", b"skip"}
     if extension == ".webm":
         return header[:4] == b"\x1a\x45\xdf\xa3"
     if extension == ".avi":
@@ -2023,3 +2422,12 @@ def delete_my_translation(
 
     if video_path:
         Path(video_path).unlink(missing_ok=True)
+
+
+# ==========================================
+# VIDEO QUALITY GATE + PRIVATE STORAGE APIs (see videos.py)
+# ==========================================
+# Imported at the end because videos.py uses get_db / get_current_user above.
+from videos import router as videos_router, video_summary  # noqa: E402
+
+app.include_router(videos_router)

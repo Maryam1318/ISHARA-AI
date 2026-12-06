@@ -6,11 +6,16 @@ import FormField from "../components/FormField";
 import PasswordField from "../components/PasswordField";
 import PrimaryButton from "../components/PrimaryButton";
 import GoogleIdentityButton from "../components/GoogleIdentityButton";
-import { googleLogin, loginDemoRole, loginUser } from "../api/auth";
+import {
+  googleLogin,
+  loginDemoRole,
+  loginUser,
+  resendVerificationEmail,
+} from "../api/auth";
 import { IS_DEMO_MODE } from "../api/demoStore";
 
-const HAS_GOOGLE_AUTH =
-  !IS_DEMO_MODE && Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim());
+// Google sign-in is hidden until a backend endpoint exists for it.
+const HAS_GOOGLE_AUTH = false;
 
 export default function Login() {
   const navigate = useNavigate();
@@ -23,7 +28,29 @@ export default function Login() {
   const [needsVerification, setNeedsVerification] = useState(false);
   const [accountSuspended, setAccountSuspended] = useState(false);
   const [needsGoogleLink, setNeedsGoogleLink] = useState(false);
+  const [resendState, setResendState] = useState({ status: "idle", message: "" });
   const submitting = useRef(false);
+
+  async function handleResendVerification() {
+    if (resendState.status === "sending") return;
+    setResendState({ status: "sending", message: "" });
+    try {
+      const result = await resendVerificationEmail(email.trim());
+      setResendState({
+        status: "sent",
+        message:
+          result.message ||
+          "If this account still needs verification, a new link is on its way.",
+      });
+    } catch (requestError) {
+      setResendState({
+        status: "error",
+        message:
+          requestError.message ||
+          "We couldn’t send the email right now. Please try again in a few minutes.",
+      });
+    }
+  }
 
   useEffect(() => {
     document.title = "Sign in — ISHARA AI";
@@ -36,6 +63,7 @@ export default function Login() {
     setNeedsVerification(false);
     setAccountSuspended(false);
     setNeedsGoogleLink(false);
+    setResendState({ status: "idle", message: "" });
 
     try {
       submitting.current = true;
@@ -134,7 +162,7 @@ export default function Login() {
     <AuthLayout pageClassName="ish-login-page">
       <div className="ds-auth-form-inner ish-login-card">
         <header className="ds-auth-heading">
-          <h2 className="ds-h2">Welcome back!</h2>
+          <h1 className="ds-h2">Welcome back!</h1>
           <p className="ds-body">Sign in to continue your Ishara AI journey</p>
         </header>
 
@@ -147,10 +175,31 @@ export default function Login() {
             <AuthFeedback variant="error" title="We couldn’t sign you in.">
               <p>{error}</p>
               {needsVerification && (
-                <p>
-                  Check your inbox for the verification email and open its link
-                  before signing in.
-                </p>
+                <>
+                  <p>
+                    Check your inbox (and spam folder) for the verification
+                    email and open its link before signing in.
+                  </p>
+                  {resendState.status === "sent" ? (
+                    <p className="ish-auth-inline-success" role="status">
+                      {resendState.message}
+                    </p>
+                  ) : (
+                    <button
+                      type="button"
+                      className="ish-auth-inline-action"
+                      onClick={handleResendVerification}
+                      disabled={resendState.status === "sending"}
+                    >
+                      {resendState.status === "sending"
+                        ? "Sending…"
+                        : "Resend verification email"}
+                    </button>
+                  )}
+                  {resendState.status === "error" && (
+                    <p role="alert">{resendState.message}</p>
+                  )}
+                </>
               )}
               {accountSuspended && (
                 <p>

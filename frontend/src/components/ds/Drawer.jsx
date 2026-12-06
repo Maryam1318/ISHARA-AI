@@ -15,6 +15,8 @@ export default function Drawer({
   open,
   onClose,
   ariaLabel = "Navigation menu",
+  side = "start",
+  className = "",
   children,
 }) {
   const panelRef = useRef(null);
@@ -70,6 +72,8 @@ export default function Drawer({
 
   const isRtl =
     typeof document !== "undefined" && document.documentElement.dir === "rtl";
+  // "start" slides in from the reading-start edge, "end" from the other side.
+  const fromRight = (side === "end") !== isRtl;
 
   return (
     <AnimatePresence>
@@ -88,18 +92,18 @@ export default function Drawer({
           <motion.div
             key="drawer-panel"
             ref={panelRef}
-            className="ds-drawer-panel"
+            className={`ds-drawer-panel ${side === "end" ? "ds-drawer-panel--end" : ""} ${className}`.trim()}
             role="dialog"
             aria-modal="true"
             aria-label={ariaLabel}
             tabIndex={-1}
             style={{ animation: "none" }}
             initial={
-              reduced ? { opacity: 1, x: 0 } : { x: isRtl ? "100%" : "-100%" }
+              reduced ? { opacity: 1, x: 0 } : { x: fromRight ? "100%" : "-100%" }
             }
             animate={{ opacity: 1, x: 0 }}
             exit={
-              reduced ? { opacity: 0 } : { x: isRtl ? "100%" : "-100%" }
+              reduced ? { opacity: 0 } : { x: fromRight ? "100%" : "-100%" }
             }
             transition={{ duration: reduced ? 0.01 : 0.28, ease: ISHARA_EASE }}
           >

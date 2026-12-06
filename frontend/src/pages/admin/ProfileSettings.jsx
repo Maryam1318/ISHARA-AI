@@ -2,14 +2,18 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import { Lock, LogOut, ShieldCheck, UserRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { getUserById, updateUser } from "../../api/admin";
+import { getUserById } from "../../api/admin";
 import { IS_DEMO_MODE } from "../../api/demoStore";
 import {
   cancelMyPendingEmailChange,
   linkGoogleAccount,
   logoutUser,
   resendMyPendingEmailConfirmation,
+  updateMyProfile,
 } from "../../api/auth";
+
+// Google sign-in is hidden until a backend endpoint exists for it.
+const SHOW_GOOGLE_SIGN_IN = false;
 import AuthFeedback from "../../components/AuthFeedback";
 import FormField from "../../components/FormField";
 import GoogleIdentityButton from "../../components/GoogleIdentityButton";
@@ -145,12 +149,12 @@ function ProfileSettings() {
 
     try {
       if (profileDirty) {
-        const updated = await updateUser(account.id, {
-          full_name: fullName,
-          email,
-          role: account.role,
-          status: account.status,
-        });
+        // Own profile: use the self-service endpoint so a new email stays
+        // pending until it is confirmed from its inbox.
+        const updated = {
+          ...account,
+          ...(await updateMyProfile({ full_name: fullName, email })),
+        };
         setAccount(updated);
         const nextProfile = {
           fullName: updated.full_name || "",
@@ -511,6 +515,7 @@ function ProfileSettings() {
                 </Link>
               </div>
 
+              {SHOW_GOOGLE_SIGN_IN && (
               <div className="ds-settings-row">
                 <div className="ds-settings-row-copy">
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
@@ -550,6 +555,7 @@ function ProfileSettings() {
                   </div>
                 )}
               </div>
+              )}
             </section>
 
             {/* Accessibility Preferences */}

@@ -1,74 +1,85 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowDown, ArrowRight, Menu, Upload, Video } from "lucide-react";
 import {
-  motion,
-  useMotionValue,
-  useMotionValueEvent,
-  useScroll,
-  useSpring,
-  useTransform,
-} from "motion/react";
+  ArrowDown,
+  ArrowRight,
+  Check,
+  Eye,
+  Keyboard,
+  Lock,
+  Menu,
+  MonitorSmartphone,
+  ShieldCheck,
+  Upload,
+  Video,
+} from "lucide-react";
+import { motion, useMotionValue, useMotionValueEvent, useScroll, useTransform } from "motion/react";
 import BottomSheet from "../components/ds/BottomSheet";
 import Button from "../components/ds/Button";
-import HandTrace from "../components/ds/HandTrace";
 import Logo from "../components/ds/Logo";
+import Reveal from "../components/ds/Reveal";
 import {
   ISHARA_CINEMATIC_EASE,
-  ISHARA_EASE,
-  MagneticHover,
   NavActiveIndicator,
   usePrefersReducedMotion,
 } from "../components/ds/MotionPrimitives";
 import HeroMotionStage from "../components/landing/HeroMotionStage";
-import WorkflowWalkthrough from "../components/landing/WorkflowWalkthrough";
+import HowItWorks from "../components/landing/HowItWorks";
+import FluidCanvas from "../components/fx/FluidCanvas";
+import { brandGlowPreset } from "../components/fx/fluidPresets";
 
 const NAV_SECTIONS = [
   { id: "how-it-works", label: "How it works" },
-  { id: "two-ways-to-start", label: "Two ways to start" },
-  { id: "easy-to-use", label: "Accessibility" },
+  { id: "get-started", label: "Get started" },
+  { id: "accessibility", label: "Accessibility" },
+];
+
+const HERO_FLOW = ["Sign", "Recognise", "Answer", "Avatar"];
+
+const START_OPTIONS = [
+  {
+    key: "camera",
+    icon: Video,
+    title: "Use the live camera",
+    text: "Sign in front of your webcam with live framing guides, then review the recording before you submit it.",
+    points: ["Unmirrored preview", "Framing guides for hands & upper body", "Review before sending"],
+    cta: { label: "Start with the camera", to: "/signup", variant: "primary" },
+  },
+  {
+    key: "upload",
+    icon: Upload,
+    title: "Upload a video",
+    text: "Already have a recording? Upload an MP4, WebM or AVI clip and check playback before it is processed.",
+    points: ["MP4 · WebM · AVI", "Up to 250 MB", "Playback check first"],
+    cta: { label: "Sign in to upload", to: "/login", variant: "secondary" },
+  },
 ];
 
 const QUALITIES = [
   {
-    title: "Clear framing without distractions",
-    description:
-      "Camera previews keep your upper body and hand movement natural and unmirrored so every sign reads accurately.",
+    icon: Eye,
+    title: "Clear, readable interface",
+    text: "High-contrast text, generous spacing and large touch targets on every screen size.",
   },
   {
-    title: "Honest status at every step",
-    description:
-      "Browser permissions, file format checks, and service availability are explained plainly—never hidden behind fake progress.",
+    icon: Keyboard,
+    title: "Keyboard & screen reader friendly",
+    text: "Visible focus states, logical tab order and live status announcements throughout.",
   },
   {
-    title: "Readable on every screen",
-    description:
-      "High-contrast editorial typography, 44px touch targets, and keyboard-first controls adapt across mobile, tablet, and desktop.",
+    icon: MonitorSmartphone,
+    title: "Works on any device",
+    text: "Layouts adapt from phones to large desktop monitors without losing any feature.",
   },
   {
-    title: "Accessible by design",
-    description:
-      "Respects reduced-motion preferences, announces live status updates, and supports full keyboard navigation throughout.",
+    icon: ShieldCheck,
+    title: "Honest and private",
+    text: "Your videos stay private to your account, and every status message tells you what is really happening.",
   },
 ];
 
-const revealVariants = {
-  hidden: { opacity: 0, y: 22 },
-  visible: (delay = 0) => ({
-    opacity: 1,
-    y: 0,
-    transition: {
-      duration: 0.64,
-      delay,
-      ease: ISHARA_CINEMATIC_EASE,
-    },
-  }),
-};
-
 export default function Landing() {
   const heroRef = useRef(null);
-  const workflowRef = useRef(null);
-  const closingRef = useRef(null);
   const reduced = usePrefersReducedMotion();
   const [isScrolled, setIsScrolled] = useState(false);
   const [activeSection, setActiveSection] = useState("");
@@ -82,29 +93,13 @@ export default function Landing() {
     target: heroRef,
     offset: ["start start", "end start"],
   });
-  const { scrollYProgress: workflowScrollProgress } = useScroll({
-    target: workflowRef,
-    offset: ["start 82%", "end 20%"],
-  });
-  const { scrollYProgress: closingScrollProgress } = useScroll({
-    target: closingRef,
-    offset: ["start end", "end start"],
-  });
+  const heroCopyY = useTransform(heroScrollProgress, [0, 1], [0, -36]);
 
-  const heroCopyY = useTransform(heroScrollProgress, [0, 1], [0, -40]);
-  const smoothWorkflowProgress = useSpring(workflowScrollProgress, {
-    stiffness: 120,
-    damping: 26,
-    mass: 0.45,
-  });
-  const workflowTrackScaleX = useTransform(smoothWorkflowProgress, [0, 1], [0.05, 1]);
-  const closingTraceY = useTransform(closingScrollProgress, [0, 1], [28, -28]);
-
-  function handleHeroPointerMove(e) {
+  function handleHeroPointerMove(event) {
     if (reduced || !heroRef.current) return;
     const rect = heroRef.current.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / Math.max(rect.width, 1) - 0.5) * 2;
-    const ny = ((e.clientY - rect.top) / Math.max(rect.height, 1) - 0.5) * 2;
+    const nx = ((event.clientX - rect.left) / Math.max(rect.width, 1) - 0.5) * 2;
+    const ny = ((event.clientY - rect.top) / Math.max(rect.height, 1) - 0.5) * 2;
     heroPointerX.set(Math.max(-1, Math.min(1, nx)));
     heroPointerY.set(Math.max(-1, Math.min(1, ny)));
   }
@@ -125,16 +120,12 @@ export default function Landing() {
       const el = document.getElementById(item.id);
       if (!el) continue;
       const rect = el.getBoundingClientRect();
-      if (rect.top <= anchorY && rect.bottom > 96) {
-        current = item.id;
-      }
+      if (rect.top <= anchorY && rect.bottom > 96) current = item.id;
     }
     setActiveSection((prev) => (prev === current ? prev : current));
   }, []);
 
-  useMotionValueEvent(scrollY, "change", () => {
-    updateScrollState();
-  });
+  useMotionValueEvent(scrollY, "change", updateScrollState);
 
   useEffect(() => {
     document.title = "ISHARA AI — Communication Without Barriers";
@@ -159,44 +150,47 @@ export default function Landing() {
     (sectionId) => {
       setMobileMenuOpen(false);
       if (sectionId === "hero-panel") {
-        window.scrollTo({
-          top: 0,
-          behavior: reduced ? "auto" : "smooth",
-        });
+        window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
         return;
       }
       const target = document.getElementById(sectionId);
-      if (target) {
-        const headerEl = document.querySelector(".ds-landing-header");
-        const headerOffset = headerEl ? headerEl.getBoundingClientRect().height : 72;
-        const targetTop = target.getBoundingClientRect().top + window.pageYOffset;
-        window.scrollTo({
-          top: Math.max(0, targetTop - headerOffset - 20),
-          behavior: reduced ? "auto" : "smooth",
-        });
-      }
+      if (!target) return;
+      const headerEl = document.querySelector(".ds-landing-header");
+      const headerOffset = headerEl ? headerEl.getBoundingClientRect().height : 72;
+      const targetTop = target.getBoundingClientRect().top + window.pageYOffset;
+      window.scrollTo({
+        top: Math.max(0, targetTop - headerOffset + 1),
+        behavior: reduced ? "auto" : "smooth",
+      });
     },
     [reduced]
   );
 
-  function handleNavClick(e, sectionId) {
-    e.preventDefault();
+  function handleNavClick(event, sectionId) {
+    event.preventDefault();
     scrollToSection(sectionId);
   }
 
+  const heroIn = (delay) =>
+    reduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 16 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.7, delay, ease: ISHARA_CINEMATIC_EASE },
+        };
+
   return (
-    <div className="ds-landing ds-landing-page">
+    <div className="ds-landing ds-landing-page ish-landing">
       <a className="ds-skip-link" href="#landing-main">
         Skip to main content
       </a>
 
-      <header
-        className={`ds-landing-header ${isScrolled ? "is-scrolled" : "ds-on-dark"}`.trim()}
-      >
+      <header className={`ds-landing-header ${isScrolled ? "is-scrolled" : "ds-on-dark"}`.trim()}>
         <div className="ds-landing-header-inner">
           <a
             href="#hero-panel"
-            onClick={(e) => handleNavClick(e, "hero-panel")}
+            onClick={(event) => handleNavClick(event, "hero-panel")}
             className="ds-landing-logo-anchor"
             aria-label="ISHARA AI home"
           >
@@ -211,14 +205,12 @@ export default function Landing() {
                   key={item.id}
                   href={`#${item.id}`}
                   className={isActive ? "is-active" : undefined}
-                  onClick={(e) => handleNavClick(e, item.id)}
+                  aria-current={isActive ? "true" : undefined}
+                  onClick={(event) => handleNavClick(event, item.id)}
                 >
                   <span>{item.label}</span>
                   {isActive && (
-                    <NavActiveIndicator
-                      layoutId="landing-nav-active"
-                      className="ds-nav-active-pill"
-                    />
+                    <NavActiveIndicator layoutId="landing-nav-active" className="ds-nav-active-pill" />
                   )}
                 </a>
               );
@@ -229,7 +221,7 @@ export default function Landing() {
             <Button variant={isScrolled ? "tertiary" : "on-dark-tertiary"} size="sm" to="/login">
               Sign in
             </Button>
-            <Button variant={isScrolled ? "primary" : "on-dark-secondary"} size="sm" to="/signup">
+            <Button variant={isScrolled ? "primary" : "yellow"} size="sm" to="/signup">
               Create account
             </Button>
           </div>
@@ -254,121 +246,63 @@ export default function Landing() {
       </header>
 
       <main id="landing-main" className="ds-landing-main" tabIndex={-1}>
-        {/* SECTION 01 — Full-Viewport Ocean-Teal Hero with Masked Typography & 3D Centerpiece */}
+        {/* HERO */}
         <section
           id="hero-panel"
           ref={heroRef}
-          className="ds-hero-band ds-on-dark"
-          aria-label="Brand introduction and hero"
+          className="ds-hero-band ds-on-dark ish-hero"
+          aria-labelledby="hero-title"
           onPointerMove={handleHeroPointerMove}
           onPointerLeave={handleHeroPointerLeave}
         >
+          {!reduced && (
+            <FluidCanvas
+              className="ish-fluid--passive ish-hero-fluid"
+              options={brandGlowPreset()}
+              eventTargetRef={heroRef}
+            />
+          )}
           <div className="ds-landing-shell ds-hero-shell">
             <div className="ds-hero-grid">
-              <motion.div
-                className="ds-hero-copy-col"
-                style={reduced ? undefined : { y: heroCopyY }}
-              >
-                <motion.span
-                  className="ds-hero-kicker"
-                  initial={reduced ? false : { opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: reduced ? 0.01 : 0.52, delay: 0.04, ease: ISHARA_CINEMATIC_EASE }}
-                >
-                  Pakistan Sign Language
+              <motion.div className="ish-hero-copy" style={reduced ? undefined : { y: heroCopyY }}>
+                <motion.span className="ish-pill ish-pill--on-dark" {...heroIn(0.04)}>
+                  <span className="ish-pill-dot" aria-hidden="true" />
+                  Pakistan Sign Language · AI assistant
                 </motion.span>
 
-                <h1 className="ds-hero-display">
-                  <span className="ds-hero-line-mask">
-                    <span className="ds-hero-word-mask">
-                      <motion.span
-                        className="ds-hero-display-word"
-                        initial={reduced ? false : { y: "115%", opacity: 0 }}
-                        animate={{ y: "0%", opacity: 1 }}
-                        transition={{
-                          duration: reduced ? 0.01 : 0.82,
-                          delay: 0.10,
-                          ease: ISHARA_CINEMATIC_EASE,
-                        }}
-                      >
-                        Communication
-                      </motion.span>
-                    </span>
-                  </span>
-                  <span className="ds-hero-line-mask">
-                    <span className="ds-hero-word-mask">
-                      <motion.span
-                        className="ds-hero-display-word ds-serif-accent ds-hero-word--accent-1"
-                        initial={reduced ? false : { y: "115%", opacity: 0 }}
-                        animate={{ y: "0%", opacity: 1 }}
-                        transition={{
-                          duration: reduced ? 0.01 : 0.84,
-                          delay: 0.22,
-                          ease: ISHARA_CINEMATIC_EASE,
-                        }}
-                      >
-                        without
-                      </motion.span>
-                    </span>
-                    <span className="ds-hero-word-mask">
-                      <motion.span
-                        className="ds-hero-display-word ds-serif-accent ds-hero-word--accent-2"
-                        initial={reduced ? false : { y: "115%", opacity: 0 }}
-                        animate={{ y: "0%", opacity: 1 }}
-                        transition={{
-                          duration: reduced ? 0.01 : 0.88,
-                          delay: 0.32,
-                          ease: ISHARA_CINEMATIC_EASE,
-                        }}
-                      >
-                        barriers.
-                      </motion.span>
-                    </span>
-                  </span>
-                </h1>
+                <motion.h1 id="hero-title" className="ish-hero-title" {...heroIn(0.12)}>
+                  Communication <span className="ish-hero-accent">without barriers.</span>
+                </motion.h1>
 
-                <motion.p
-                  className="ds-landing-hero-lead"
-                  initial={reduced ? false : { opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: reduced ? 0.01 : 0.70,
-                    delay: 0.44,
-                    ease: ISHARA_CINEMATIC_EASE,
-                  }}
-                >
-                  A calm, accessible platform to record or upload Pakistan Sign
-                  Language videos—designed for clear framing, honest feedback,
-                  and everyday connection.
+                <motion.p className="ish-hero-lead" {...heroIn(0.22)}>
+                  Sign in front of your camera or upload a clip. ISHARA AI
+                  recognises your Pakistan Sign Language, understands what you
+                  mean and replies — with a PSL avatar to sign the answer back
+                  coming soon.
                 </motion.p>
 
-                <motion.div
-                  className="ds-landing-hero-ctas"
-                  initial={reduced ? false : { opacity: 0, y: 16 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    duration: reduced ? 0.01 : 0.66,
-                    delay: 0.54,
-                    ease: ISHARA_CINEMATIC_EASE,
-                  }}
-                >
-                  <MagneticHover strength={0.22} radius={70}>
-                    <Button variant="yellow" size="hero" to="/signup">
-                      <span>Create account</span>
-                      <ArrowRight
-                        size={18}
-                        strokeWidth={2}
-                        className="ds-rtl-flip"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </MagneticHover>
-                  <MagneticHover strength={0.16} radius={60}>
-                    <Button variant="on-dark-secondary" size="hero" to="/login">
-                      Sign in
-                    </Button>
-                  </MagneticHover>
+                <motion.div className="ish-hero-ctas" {...heroIn(0.32)}>
+                  <Button variant="yellow" size="hero" to="/signup">
+                    <span>Create account</span>
+                    <ArrowRight size={18} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    variant="on-dark-secondary"
+                    size="hero"
+                    onClick={() => scrollToSection("how-it-works")}
+                  >
+                    See how it works
+                  </Button>
                 </motion.div>
+
+                <motion.ol className="ish-hero-flow" aria-label="The ISHARA AI flow" {...heroIn(0.42)}>
+                  {HERO_FLOW.map((item, index) => (
+                    <li key={item} className={index === HERO_FLOW.length - 1 ? "is-upcoming" : undefined}>
+                      <span className="ish-hero-flow-index">{index + 1}</span>
+                      {item}
+                    </li>
+                  ))}
+                </motion.ol>
               </motion.div>
 
               <div className="ds-hero-visual-col">
@@ -380,29 +314,11 @@ export default function Landing() {
               </div>
             </div>
 
-            <motion.div
-              className="ds-hero-bottom-strip"
-              initial={reduced ? false : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{
-                duration: reduced ? 0.01 : 0.62,
-                delay: 0.68,
-                ease: ISHARA_CINEMATIC_EASE,
-              }}
-            >
-              <p className="ds-hero-principles">
-                <span>Live browser capture</span>
-                <span aria-hidden="true">·</span>
-                <span>Video upload</span>
-                <span aria-hidden="true">·</span>
-                <span>Unmirrored framing</span>
-              </p>
-
+            <motion.div className="ish-hero-bottom" {...heroIn(0.56)}>
               <button
                 type="button"
                 className="ds-hero-scroll-link"
                 onClick={() => scrollToSection("how-it-works")}
-                aria-label="Scroll to How it works"
               >
                 <span>Scroll to explore</span>
                 <span className="ds-hero-scroll-line" aria-hidden="true">
@@ -413,458 +329,143 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* SECTION 02 — How It Works (Horizontal Staggered Tri-Column Flow + Scroll Progress Hairline) */}
-        <section
-          id="how-it-works"
-          ref={workflowRef}
-          className="ds-band-workflow"
-          aria-labelledby="how-it-works-title"
-        >
-          <div className="ds-landing-shell">
-            <motion.div
-              className="ds-workflow-header-row"
-              variants={revealVariants}
-              initial={reduced ? false : "hidden"}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
-              custom={0.04}
-            >
-              <div className="ds-workflow-heading-group">
-                <span className="ds-eyebrow">Workflow</span>
-                <h2 id="how-it-works-title" className="ds-display-l">
-                  How it works
-                </h2>
-              </div>
-              <p className="ds-body-lg ds-workflow-intro-copy">
-                Three quiet steps from recording or uploading to reviewed sign
-                language translation.
-              </p>
-            </motion.div>
+        {/* HOW IT WORKS */}
+        <HowItWorks />
 
-            {/* Scroll-driven continuous progress rail connecting the 3 horizontal steps */}
-            <div className="ds-workflow-progress-rail" aria-hidden="true">
-              <motion.div
-                className="ds-workflow-progress-fill"
-                style={reduced ? { scaleX: 1 } : { scaleX: workflowTrackScaleX, transformOrigin: "left center" }}
-              />
-            </div>
-
-            <WorkflowWalkthrough reduced={reduced} scrollProgress={smoothWorkflowProgress} />
-          </div>
-        </section>
-
-        {/* SECTION 03 — Two Ways to Start (Full-Width Unboxed Showcase Rows — Zero Rounded Cards) */}
-        <section
-          id="two-ways-to-start"
-          className="ds-band-start"
-          aria-labelledby="two-ways-title"
-        >
-          <div className="ds-landing-shell">
-            <motion.div
-              className="ds-start-header-split"
-              variants={revealVariants}
-              initial={reduced ? false : "hidden"}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
-              custom={0.04}
-            >
-              <div>
-                <span className="ds-eyebrow">Recording &amp; Upload</span>
-                <h2 id="two-ways-title" className="ds-display-l">
-                  Two ways to start
-                </h2>
-              </div>
-              <p className="ds-body-lg ds-start-lead">
-                Capture sign expressions directly in your browser or select a
-                pre-recorded clip for playback review.
-              </p>
-            </motion.div>
-
-            <div className="ds-ways-showcase">
-              <motion.article
-                className="ds-way-row ds-way-row--camera"
-                variants={revealVariants}
-                initial={reduced ? false : "hidden"}
-                whileInView="visible"
-                viewport={{ once: true, amount: 0.2 }}
-                custom={0.08}
-                whileHover={reduced ? undefined : { y: -4, transition: { duration: 0.22, ease: ISHARA_CINEMATIC_EASE } }}
-              >
-                <div className="ds-way-row-meta">
-                  <span className="ds-way-index" aria-hidden="true">01</span>
-                  <span className="ds-way-icon ds-way-icon--primary" aria-hidden="true">
-                    <Video size={22} strokeWidth={1.85} />
-                  </span>
-                  <span className="ds-way-tag">Real-time browser capture</span>
-                </div>
-
-                <div className="ds-way-row-content">
-                  <h3 className="ds-h1">Use Live Camera</h3>
-                  <p className="ds-body-lg">
-                    Preview your framing in real time, capture one complete
-                    thought with your webcam, and review your recording before
-                    submitting.
-                  </p>
-                  <div className="ds-way-interactive-preview ds-way-camera-reticle" aria-hidden="true">
-                    <span className="ds-reticle-corner ds-reticle-tl" />
-                    <span className="ds-reticle-corner ds-reticle-tr" />
-                    <span className="ds-reticle-corner ds-reticle-bl" />
-                    <span className="ds-reticle-corner ds-reticle-br" />
-                    <span className="ds-reticle-status">
-                      <span className="ds-reticle-dot" />
-                      <span>30 FPS · Live Unmirrored Framing</span>
-                    </span>
-                  </div>
-                </div>
-
-                <div className="ds-way-row-action">
-                  <MagneticHover strength={0.18}>
-                    <Button variant="primary" size="lg" to="/signup">
-                      <span>Start with Live Camera</span>
-                      <ArrowRight
-                        size={17}
-                        strokeWidth={2}
-                        className="ds-rtl-flip"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </MagneticHover>
-                </div>
-              </motion.article>
-
-              <motion.article
-                className="ds-way-row ds-way-row--upload"
-                variants={revealVariants}
-                initial={reduced ? false : "hidden"}
-                whileInView="visible"
-                viewport={{ once: true, amount: 0.2 }}
-                custom={0.16}
-                whileHover={reduced ? undefined : { y: -4, transition: { duration: 0.22, ease: ISHARA_CINEMATIC_EASE } }}
-              >
-                <div className="ds-way-row-meta">
-                  <span className="ds-way-index" aria-hidden="true">02</span>
-                  <span className="ds-way-icon ds-way-icon--secondary" aria-hidden="true">
-                    <Upload size={22} strokeWidth={1.85} />
-                  </span>
-                  <span className="ds-way-tag">MP4 · WebM · AVI up to 250 MB</span>
-                </div>
-
-                <div className="ds-way-row-content">
-                  <h3 className="ds-h1">Upload a Video</h3>
-                  <p className="ds-body-lg">
-                    Select a previously recorded MP4, WebM, or browser-playable
-                    AVI file up to 250 MB and verify playback first.
-                  </p>
-                  <div className="ds-way-interactive-preview ds-way-upload-tray" aria-hidden="true">
-                    <div className="ds-upload-tray-file">
-                      <span className="ds-upload-file-icon">MP4</span>
-                      <div className="ds-upload-file-details">
-                        <span className="ds-upload-file-name">psl-greeting.mp4</span>
-                        <div className="ds-upload-progress-track">
-                          <span className="ds-upload-progress-bar" />
-                        </div>
-                      </div>
-                    </div>
-                    <span className="ds-upload-status-badge">Format verified</span>
-                  </div>
-                </div>
-
-                <div className="ds-way-row-action">
-                  <MagneticHover strength={0.18}>
-                    <Button variant="secondary" size="lg" to="/login">
-                      <span>Sign in to upload</span>
-                      <ArrowRight
-                        size={17}
-                        strokeWidth={2}
-                        className="ds-rtl-flip"
-                        aria-hidden="true"
-                      />
-                    </Button>
-                  </MagneticHover>
-                </div>
-              </motion.article>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 04 — Accessibility (Editorial Pull-Quote Stage + Offset Vertical Ledger) */}
-        <section
-          id="easy-to-use"
-          className="ds-band-accessibility"
-          aria-labelledby="qualities-title"
-        >
-          <div className="ds-landing-shell">
-            <motion.div
-              className="ds-access-statement"
-              variants={revealVariants}
-              initial={reduced ? false : "hidden"}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
-              custom={0.04}
-            >
-              <div className="ds-access-title-col">
-                <span className="ds-eyebrow">Standards</span>
-                <h2 id="qualities-title" className="ds-display-l">
-                  Designed to be easy to use
-                </h2>
-              </div>
-
-              <div className="ds-accessibility-quote-block">
-                <div className="ds-access-arc">
-                  <HandTrace variant="arc" animated={!reduced} />
-                </div>
-                <blockquote className="ds-serif-accent ds-accessibility-quote">
-                  “Every gesture carries meaning. Every conversation deserves
-                  clear space.”
-                </blockquote>
-              </div>
-            </motion.div>
-
-            <div className="ds-access-ledger-wrap">
-              <div className="ds-access-ledger">
-                {QUALITIES.map((item, idx) => (
-                  <motion.article
-                    key={item.title}
-                    className="ds-quality-row"
-                    variants={revealVariants}
-                    initial={reduced ? false : "hidden"}
-                    whileInView="visible"
-                    viewport={{ once: true, amount: 0.2 }}
-                    custom={0.06 + idx * 0.06}
-                  >
-                    <span className="ds-quality-index" aria-hidden="true">
-                      0{idx + 1}
-                    </span>
-                    <h3 className="ds-h3">{item.title}</h3>
-                    <p className="ds-body ds-quality-copy">{item.description}</p>
-                  </motion.article>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 05 — Closing Call to Action (Ocean-Teal Signature Band with Scroll Parallax) */}
-        <section
-          id="closing-cta"
-          ref={closingRef}
-          className="ds-band-closing ds-on-dark"
-          aria-labelledby="closing-cta-title"
-        >
-          {/* Reintroduced Hero gesture-inspired visual motif with multi-layer depth & landmarks */}
-          <motion.div
-            className="ds-closing-bg-trace"
-            aria-hidden="true"
-            style={reduced ? undefined : { y: closingTraceY }}
-          >
-            <svg
-              className="ds-closing-trace-svg"
-              viewBox="0 0 400 300"
-              fill="none"
-              preserveAspectRatio="xMidYMid meet"
-              focusable="false"
-            >
-              <defs>
-                <linearGradient id="ishClosingTraceGrad" x1="0%" y1="90%" x2="100%" y2="10%">
-                  <stop offset="0%" stopColor="rgba(196, 243, 231, 0.45)" />
-                  <stop offset="60%" stopColor="rgba(255, 255, 255, 0.88)" />
-                  <stop offset="100%" stopColor="#ffd84d" />
-                </linearGradient>
-                <filter id="ishClosingGlow" x="-20%" y="-20%" width="140%" height="140%">
-                  <feGaussianBlur stdDeviation="5.5" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-
-              {/* Luminous soft underglow */}
-              <path
-                d="M24 252C76 154 148 112 204 142C252 168 186 238 148 206C106 170 176 74 282 72C324 71 348 86 364 102"
-                stroke="rgba(196, 243, 231, 0.35)"
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                filter="url(#ishClosingGlow)"
-              />
-
-              {/* Signature gesture line */}
-              <motion.path
-                d="M24 252C76 154 148 112 204 142C252 168 186 238 148 206C106 170 176 74 282 72C324 71 348 86 364 102"
-                stroke="url(#ishClosingTraceGrad)"
-                strokeWidth="2.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                initial={reduced ? false : { pathLength: 0.35, opacity: 0.5 }}
-                whileInView={{ pathLength: 1, opacity: 1 }}
-                viewport={{ once: true, amount: 0.2 }}
-                transition={{ duration: reduced ? 0.01 : 1.35, ease: ISHARA_CINEMATIC_EASE }}
-              />
-
-              {/* Landmark nodes */}
-              <circle cx="132" cy="168" r="5" fill="#108f78" stroke="#ffffff" strokeWidth="2" />
-              <circle cx="296" cy="72" r="5" fill="#108f78" stroke="#ffffff" strokeWidth="2" />
-              <circle cx="372" cy="110" r="6" fill="#ffd84d" stroke="#ffffff" strokeWidth="2" />
-            </svg>
-          </motion.div>
-
-          <div className="ds-landing-shell ds-closing-center">
-            <motion.div
-              className="ds-closing-inner"
-              initial={reduced ? false : "hidden"}
-              whileInView="visible"
-              viewport={{ once: true, amount: 0.25 }}
-              variants={{
-                hidden: {},
-                visible: {
-                  transition: {
-                    staggerChildren: reduced ? 0 : 0.08,
-                    delayChildren: reduced ? 0 : 0.05,
-                  },
-                },
-              }}
-            >
-              <motion.span
-                className="ds-eyebrow"
-                style={{ color: "var(--ds-text-on-brand-accent)" }}
-                variants={revealVariants}
-                custom={0.04}
-              >
-                Get Started
-              </motion.span>
-
-              <h2
-                id="closing-cta-title"
-                className="ds-display-xl"
-                style={{ textWrap: "balance" }}
-              >
-                <span className="ds-hero-line-mask">
-                  <span className="ds-hero-word-mask">
-                    <motion.span
-                      className="ds-hero-display-word"
-                      initial={reduced ? false : { y: "115%", opacity: 0 }}
-                      whileInView={{ y: "0%", opacity: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: reduced ? 0.01 : 0.72, delay: 0.06, ease: ISHARA_CINEMATIC_EASE }}
-                    >
-                      Ready
-                    </motion.span>
-                  </span>
-                  <span className="ds-hero-word-mask">
-                    <motion.span
-                      className="ds-hero-display-word"
-                      initial={reduced ? false : { y: "115%", opacity: 0 }}
-                      whileInView={{ y: "0%", opacity: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: reduced ? 0.01 : 0.74, delay: 0.12, ease: ISHARA_CINEMATIC_EASE }}
-                    >
-                      to
-                    </motion.span>
-                  </span>
-                  <span className="ds-hero-word-mask">
-                    <motion.span
-                      className="ds-hero-display-word"
-                      initial={reduced ? false : { y: "115%", opacity: 0 }}
-                      whileInView={{ y: "0%", opacity: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: reduced ? 0.01 : 0.76, delay: 0.18, ease: ISHARA_CINEMATIC_EASE }}
-                    >
-                      connect
-                    </motion.span>
-                  </span>
-                  <span className="ds-hero-word-mask">
-                    <motion.span
-                      className="ds-hero-display-word"
-                      initial={reduced ? false : { y: "115%", opacity: 0 }}
-                      whileInView={{ y: "0%", opacity: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: reduced ? 0.01 : 0.78, delay: 0.24, ease: ISHARA_CINEMATIC_EASE }}
-                    >
-                      through
-                    </motion.span>
-                  </span>
-                </span>
-                <span className="ds-hero-line-mask">
-                  <span className="ds-hero-word-mask">
-                    <motion.span
-                      className="ds-hero-display-word ds-serif-accent ds-hero-word--accent-2"
-                      initial={reduced ? false : { y: "115%", opacity: 0 }}
-                      whileInView={{ y: "0%", opacity: 1 }}
-                      viewport={{ once: true, amount: 0.2 }}
-                      transition={{ duration: reduced ? 0.01 : 0.84, delay: 0.32, ease: ISHARA_CINEMATIC_EASE }}
-                    >
-                      ISHARA&nbsp;AI?
-                    </motion.span>
-                  </span>
-                </span>
+        {/* GET STARTED */}
+        <section id="get-started" className="ish-section ish-start" aria-labelledby="get-started-title">
+          <div className="ish-shell">
+            <Reveal className="ish-section-head">
+              <span className="ish-eyebrow">Get started</span>
+              <h2 id="get-started-title" className="ish-section-title">
+                Two ways to share your signing
               </h2>
+              <p className="ish-section-lead">
+                Choose whatever suits the moment — sign live in your browser or
+                send a video you have already recorded.
+              </p>
+            </Reveal>
 
-              <motion.p
-                className="ds-body-lg"
-                variants={revealVariants}
-                custom={0.22}
-              >
-                Create your account or sign in to access your recording
-                workspace and translation history.
-              </motion.p>
+            <div className="ish-start-grid">
+              {START_OPTIONS.map((option, index) => {
+                const Icon = option.icon;
+                return (
+                  <Reveal
+                    as="article"
+                    key={option.key}
+                    delay={index * 0.08}
+                    className={`ish-start-card ish-start-card--${option.key}`}
+                  >
+                    <div className="ish-start-card-top">
+                      <span className="ish-icon-tile" aria-hidden="true">
+                        <Icon size={22} strokeWidth={1.9} />
+                      </span>
+                      <span className="ish-start-index" aria-hidden="true">
+                        0{index + 1}
+                      </span>
+                    </div>
+                    <h3 className="ish-card-title">{option.title}</h3>
+                    <p className="ish-card-text">{option.text}</p>
+                    <ul className="ish-check-list">
+                      {option.points.map((point) => (
+                        <li key={point}>
+                          <Check size={16} strokeWidth={2.4} aria-hidden="true" />
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="ish-start-card-action">
+                      <Button variant={option.cta.variant} size="lg" to={option.cta.to}>
+                        <span>{option.cta.label}</span>
+                        <ArrowRight size={17} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </Reveal>
+                );
+              })}
+            </div>
+          </div>
+        </section>
 
-              <motion.div
-                className="ds-landing-hero-ctas"
-                variants={revealVariants}
-                custom={0.30}
-              >
-                <MagneticHover strength={0.22} radius={70}>
-                  <Button variant="yellow" size="lg" to="/signup">
-                    <span>Create account</span>
-                    <ArrowRight
-                      size={18}
-                      strokeWidth={2}
-                      className="ds-rtl-flip"
-                      aria-hidden="true"
-                    />
-                  </Button>
-                </MagneticHover>
-                <MagneticHover strength={0.16} radius={60}>
-                  <Button variant="on-dark-secondary" size="lg" to="/login">
-                    Sign in
-                  </Button>
-                </MagneticHover>
-              </motion.div>
-            </motion.div>
+        {/* ACCESSIBILITY */}
+        <section id="accessibility" className="ish-section ish-access" aria-labelledby="accessibility-title">
+          <div className="ish-shell ish-access-layout">
+            <Reveal className="ish-section-head ish-section-head--left">
+              <span className="ish-eyebrow">Accessibility</span>
+              <h2 id="accessibility-title" className="ish-section-title">
+                Built to be easy for everyone
+              </h2>
+              <p className="ish-section-lead">
+                ISHARA AI is made for the Deaf and hard-of-hearing community and
+                the people they talk with. Accessibility is part of the design,
+                not an afterthought.
+              </p>
+              <p className="ish-access-quote">
+                “Every gesture carries meaning. Every conversation deserves
+                clear space.”
+              </p>
+            </Reveal>
+
+            <div className="ish-quality-grid">
+              {QUALITIES.map((item, index) => {
+                const Icon = item.icon;
+                return (
+                  <Reveal as="article" key={item.title} delay={index * 0.06} className="ish-quality-card">
+                    <span className="ish-icon-tile ish-icon-tile--soft" aria-hidden="true">
+                      <Icon size={20} strokeWidth={1.9} />
+                    </span>
+                    <h3 className="ish-card-title ish-card-title--sm">{item.title}</h3>
+                    <p className="ish-card-text">{item.text}</p>
+                  </Reveal>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* CLOSING CTA */}
+        <section className="ish-closing ds-on-dark" aria-labelledby="closing-title">
+          <div className="ish-shell">
+            <Reveal className="ish-closing-inner">
+              <span className="ish-pill ish-pill--on-dark">
+                <Lock size={14} strokeWidth={2} aria-hidden="true" />
+                Private by default
+              </span>
+              <h2 id="closing-title" className="ish-closing-title">
+                Ready to start the conversation?
+              </h2>
+              <p className="ish-closing-lead">
+                Create an account to open your signing workspace and keep a
+                history of your translations.
+              </p>
+              <div className="ish-hero-ctas ish-hero-ctas--center">
+                <Button variant="yellow" size="lg" to="/signup">
+                  <span>Create account</span>
+                  <ArrowRight size={18} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
+                </Button>
+                <Button variant="on-dark-secondary" size="lg" to="/login">
+                  Sign in
+                </Button>
+              </div>
+            </Reveal>
           </div>
         </section>
       </main>
 
-      <motion.footer
-        className="ds-landing-footer ds-on-dark"
-        initial={reduced ? false : { opacity: 0, y: 16 }}
-        whileInView={{ opacity: 1, y: 0 }}
-        viewport={{ once: true, amount: 0.25 }}
-        transition={{ duration: reduced ? 0.01 : 0.6, ease: ISHARA_CINEMATIC_EASE }}
-      >
-        <div className="ds-landing-footer-inner">
-          <div className="ds-landing-footer-brand">
-            <a
-              href="#hero-panel"
-              onClick={(e) => handleNavClick(e, "hero-panel")}
-              className="ds-landing-logo-anchor"
-              aria-label="Back to top"
-            >
-              <Logo surface="dark" />
-            </a>
-            <span className="ds-landing-footer-copy">
-              © 2026 ISHARA AI — Pakistani Sign Language Communication Platform
-            </span>
+      <footer className="ish-footer">
+        <div className="ish-shell ish-footer-inner">
+          <div className="ish-footer-brand">
+            <Logo surface="light" />
+            <p>Pakistan Sign Language communication platform.</p>
           </div>
-
-          <nav className="ds-landing-footer-links" aria-label="Footer navigation">
+          <nav className="ish-footer-links" aria-label="Footer navigation">
             <Link to="/login">Sign in</Link>
             <Link to="/signup">Create account</Link>
             <Link to="/forgot-password">Forgot password</Link>
           </nav>
+          <p className="ish-footer-copy">© 2026 ISHARA AI</p>
         </div>
-      </motion.footer>
+      </footer>
 
       <BottomSheet
         open={mobileMenuOpen}
@@ -872,24 +473,18 @@ export default function Landing() {
         title="ISHARA AI"
         ariaLabel="Landing navigation menu"
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-2)" }}>
+        <div className="ish-stack ish-stack--2">
           {NAV_SECTIONS.map((item) => (
             <a
               key={item.id}
               href={`#${item.id}`}
               className="ds-menu-item"
-              onClick={(e) => handleNavClick(e, item.id)}
+              onClick={(event) => handleNavClick(event, item.id)}
             >
               {item.label}
             </a>
           ))}
-          <hr
-            style={{
-              border: 0,
-              borderBlockStart: "1px solid var(--ds-border-divider)",
-              marginBlock: "var(--ds-space-2)",
-            }}
-          />
+          <hr className="ish-divider" />
           <Button variant="primary" fullWidth to="/signup" onClick={() => setMobileMenuOpen(false)}>
             Create account
           </Button>

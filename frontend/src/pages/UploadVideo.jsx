@@ -1,40 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  AlertCircle,
-  ArrowLeft,
-  CheckCircle2,
-  ChevronDown,
+  ArrowRight,
   FileVideo,
-  Info,
-  PlayCircle,
+  Hand,
   ScanFace,
-  Sun,
-  Trash2,
-  Upload,
-  Video,
+  Scissors,
+  ShieldCheck,
+  UploadCloud,
+  X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { logoutUser } from "../api/auth";
+import { IS_DEMO_MODE } from "../api/config";
 import { translateVideo } from "../api/translations";
+import { recordDemoCheck, submitVideoForCheck } from "../api/videos";
 import AuthFeedback from "../components/AuthFeedback";
 import Button from "../components/ds/Button";
-import PageHeader from "../components/ds/PageHeader";
-import StatusBadge from "../components/ds/StatusBadge";
+import StepBar from "../components/ds/StepBar";
+import AvatarPanel from "../components/avatar/AvatarPanel";
 import TranslationOutput from "../components/ds/TranslationOutput";
 import UserShell from "../components/ds/UserShell";
-import {
-  ISHARA_EASE,
-  StaggerContainer,
-  StaggerItem,
-  usePrefersReducedMotion,
-} from "../components/ds/MotionPrimitives";
+import { ISHARA_EASE, usePrefersReducedMotion } from "../components/ds/MotionPrimitives";
+import { CheckProgress, ConsentCheck, QualityFailure, QualityPassed } from "../components/quality/QualityReport";
+import criteria from "../quality/criteria";
+import { checkClip } from "../quality/clipCheck";
+import { reason } from "../quality/evaluate";
 
-const MAX_FILE_SIZE = 250 * 1024 * 1024;
+const MAX_MB = criteria.upload.maxSizeMB;
+const MAX_FILE_SIZE = MAX_MB * 1024 * 1024;
 const VIDEO_FORMATS = {
   mp4: { mime: "video/mp4", label: "MP4" },
   webm: { mime: "video/webm", label: "WebM" },
-  avi: { mime: "video/x-msvideo", label: "AVI" },
+  mov: { mime: "video/quicktime", label: "MOV", skipPlayCheck: true },
 };
 
 function formatFileSize(bytes) {
@@ -55,37 +53,23 @@ function getSupportedFormat(file) {
   if (!format)
     return {
       error:
-        "This file type isn’t supported. Choose an MP4, WebM, or AVI video.",
+        "This file type isn’t supported. Choose an MP4, WebM or MOV video.",
     };
   if (file.size === 0)
     return { error: "This file is empty. Choose a different video." };
   if (file.size > MAX_FILE_SIZE)
     return {
-      error: "This video is too large. Choose a file smaller than 250 MB.",
+      error: `This video is too large. Choose a file smaller than ${MAX_MB} MB.`,
     };
 
   const previewer = document.createElement("video");
-  if (!previewer.canPlayType(format.mime)) {
+  if (!format.skipPlayCheck && !previewer.canPlayType(format.mime)) {
     return {
       error: `${format.label} preview is not supported by this browser. Choose an MP4 or WebM file this browser can play.`,
     };
   }
 
   return { format };
-}
-
-function Tip({ icon: IconComp, title, children }) {
-  return (
-    <li className="ds-tip-item">
-      <span className="ds-tip-icon" aria-hidden="true">
-        <IconComp size={18} strokeWidth={1.75} />
-      </span>
-      <div>
-        <strong>{title}</strong>
-        <span>{children}</span>
-      </div>
-    </li>
-  );
 }
 
 export default function UploadVideo({ user }) {
@@ -107,9 +91,16 @@ export default function UploadVideo({ user }) {
   const [isDragging, setIsDragging] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
+  const [consent, setConsent] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState("");
+  const [qualityFailure, setQualityFailure] = useState(null);
+  const [qualityPassed, setQualityPassed] = useState(null);
+  const abortRef = useRef(null);
 
   useEffect(
     () => () => {
+      abortRef.current?.abort();
       if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
     },
     []
@@ -126,6 +117,9 @@ export default function UploadVideo({ user }) {
     setPreviewError("");
     setSubmissionNotice("");
     setResult(null);
+    setQualityFailure(null);
+    setQualityPassed(null);
+    setProgress(0);
   }
 
   function chooseFile(nextFile) {
@@ -189,20 +183,51 @@ export default function UploadVideo({ user }) {
   }
 
   async function handleSubmit() {
-    if (!file || previewState !== "ready" || previewError || submitting) return;
+    if (!file || previewState !== "ready" || previewError || submitting || !consent) return;
     setSubmissionNotice("");
     setResult(null);
+    setQualityFailure(null);
+    setQualityPassed(null);
     setSubmitting(true);
+    setProgress(0);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const data = await translateVideo(file, {
-        inputSource: "upload",
-        clipDuration: duration,
-      });
+      let check;
+      if (IS_DEMO_MODE) {
+        // Demo: same criteria, run in the browser; storage is simulated.
+        setProgressLabel("Checking hands and framing…");
+        try {
+          check = (await checkClip(file, { onProgress: setProgress, signal: controller.signal })).result;
+        } catch (error) {
+          if (error?.name === "AbortError") return;
+          check = { passed: false, score: 0, reasons: [reason("CHECK_UNAVAILABLE", criteria)] };
+        }
+        if (check.passed) recordDemoCheck({ file, result: check, source: "upload", clipDuration: duration });
+      } else {
+        // Real: the backend check is the one that counts.
+        setProgressLabel("Uploading and checking on the server…");
+        check = (await submitVideoForCheck(file, {
+          source: "upload",
+          consent,
+          clipDuration: duration,
+          onProgress: setProgress,
+          signal: controller.signal,
+        })).result;
+      }
+      if (!check?.passed) {
+        setQualityFailure(check);
+        return;
+      }
+      setQualityPassed(check);
+      setProgress(1);
+      setProgressLabel("Translating…");
+      const data = await translateVideo(file, { inputSource: "upload", clipDuration: duration });
       setResult(data);
     } catch (error) {
-      setSubmissionNotice(
-        error.message || "Translation failed. Please try again."
-      );
+      if (error?.name !== "AbortError") {
+        setSubmissionNotice(error.message || "Something went wrong. Please try again.");
+      }
     } finally {
       setSubmitting(false);
     }
@@ -216,180 +241,67 @@ export default function UploadVideo({ user }) {
 
   const invalid = Boolean(fileError || previewError || previewState === "error");
   const hasSelection = Boolean(file && videoUrl);
-  const hasValidPreview = Boolean(
-    file && videoUrl && previewState === "ready" && !previewError
-  );
+  const hasValidPreview = Boolean(file && videoUrl && previewState === "ready" && !previewError);
+  const stepIndex = result ? 2 : qualityPassed ? 2 : submitting || qualityFailure ? 1 : 0;
 
-  const badgeStatus = invalid
-    ? "Invalid file"
-    : hasValidPreview
-      ? "Video selected"
-      : hasSelection && previewState === "loading"
-        ? "Checking preview"
-        : "No video selected";
+  function startOver() {
+    removeVideo();
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  }
 
   return (
     <UserShell user={user} onLogout={handleLogout} pageTitle="Upload Video">
-      <PageHeader
-        eyebrow="Video upload"
-        title="Upload Video"
-        description="Choose a recorded PSL video for translation."
-        actions={
-          <Button variant="secondary" size="sm" to="/dashboard">
-            <ArrowLeft
-              size={16}
-              strokeWidth={2}
-              className="ds-rtl-flip"
-              aria-hidden="true"
-            />
-            <span>Back to Dashboard</span>
-          </Button>
-        }
-      />
+      <div className="ish-flow">
+        <header className="ish-page-head">
+          <h1 className="ds-h1">Upload a video</h1>
+          <p className="ish-page-lead">Choose a recording of your signing and we’ll translate it.</p>
+        </header>
 
-      <input
-        ref={inputRef}
-        id="ish-upload-file"
-        className="ds-sr-only"
-        type="file"
-        accept=".mp4,.webm,.avi,video/mp4,video/webm,video/x-msvideo"
-        onChange={handleInput}
-      />
+        <StepBar steps={["Choose", "Check", "Translate"]} current={stepIndex} label="Upload steps" />
 
-      <StaggerContainer className="ds-media-layout" stagger={0.07} delay={0.03}>
-        <StaggerItem y={14}>
-          <section className="ds-stage-card" aria-label="Video selection and preview">
-            <div className="ds-stage-card-head">
-              <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-                <Video size={18} strokeWidth={2} aria-hidden="true" />
-                <strong style={{ fontSize: "1rem" }}>
-                  {hasValidPreview
-                    ? "Review your video"
-                    : fileError
-                      ? "Choose a supported video"
-                      : hasSelection && previewState === "loading"
-                        ? "Checking your video"
-                        : "Choose your video"}
-                </strong>
-              </div>
+        <input
+          ref={inputRef}
+          id="ish-upload-input"
+          className="ds-sr-only"
+          type="file"
+          accept=".mp4,.webm,.mov,video/mp4,video/webm,video/quicktime"
+          onChange={handleInput}
+        />
 
-              <StatusBadge
-                status={badgeStatus}
-                tone={
-                  invalid
-                    ? "error"
-                    : hasValidPreview
-                      ? "success"
-                      : hasSelection && previewState === "loading"
-                        ? "info"
-                        : "neutral"
-                }
-              />
-            </div>
-
+        <div className="ish-capture-grid">
+          <section className="ish-capture" aria-label="Video">
             {!hasSelection ? (
-              <div style={{ padding: "var(--ds-space-5)", display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-                <motion.label
-                  className={`ds-dropzone ${isDragging ? "is-dragging" : ""} ${invalid ? "is-error" : ""}`.trim()}
-                  htmlFor="ish-upload-file"
-                  onDrop={handleDrop}
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  animate={reduced ? undefined : { scale: isDragging ? 1.012 : 1 }}
-                  transition={{ duration: reduced ? 0.01 : 0.16, ease: ISHARA_EASE }}
-                >
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    inlineSize: "3.5rem",
-                    blockSize: "3.5rem",
-                    borderRadius: "var(--ds-radius-full)",
-                    background: invalid
-                      ? "var(--ds-status-error-bg)"
-                      : "var(--ish-brand-gradient-soft)",
-                    border: invalid
-                      ? "1px solid var(--ds-danger-border)"
-                      : "1px solid rgba(11, 132, 180, 0.24)",
-                    color: invalid
-                      ? "var(--ds-status-error)"
-                      : "var(--ds-text-link)",
-                  }}
-                  aria-hidden="true"
-                >
-                  {invalid ? (
-                    <AlertCircle size={26} strokeWidth={1.75} />
-                  ) : (
-                    <Upload size={26} strokeWidth={1.75} />
-                  )}
-                </span>
-
-                <strong className="ds-h4">
-                  {invalid
-                    ? "This video can’t be previewed"
-                    : "Drag and drop your video here"}
-                </strong>
-                <span className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-                  {invalid
-                    ? "Choose a different video file to continue."
-                    : "Or choose a recorded PSL video from your device."}
-                </span>
-
-                <span className="ds-btn ds-btn--secondary ds-btn--sm">
-                  {invalid ? "Choose Another Video" : "Browse Files"}
-                </span>
-
-                <div className="ds-dropzone-chips">
-                  <span className="ds-format-chip">MP4</span>
-                  <span className="ds-format-chip">WebM</span>
-                  <span className="ds-format-chip">AVI</span>
-                  <span className="ds-format-chip">Max 250 MB</span>
-                </div>
-              </motion.label>
-
-              {(fileError || previewError) && (
-                <AuthFeedback
-                  variant="error"
-                  title={
-                    previewError
-                      ? "Video preview failed"
-                      : "This file can’t be used"
+              <label
+                htmlFor="ish-upload-input"
+                className={`ish-dropzone ${isDragging ? "is-dragging" : ""} ${fileError ? "is-error" : ""}`.trim()}
+                onDragOver={handleDragOver}
+                onDragEnter={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                tabIndex={0}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    inputRef.current?.click();
                   }
-                >
-                  <p>
-                    {previewError || fileError}
-                    {fileErrorName ? ` (${fileErrorName})` : ""}
-                  </p>
-                </AuthFeedback>
-              )}
-
-              {submissionNotice && (
-                <AuthFeedback
-                  variant="error"
-                  title="Translation failed"
-                >
-                  <p>{submissionNotice}</p>
-                </AuthFeedback>
-              )}
-
-              <div className="ds-stage-controls" style={{ paddingInline: 0, paddingBlockEnd: 0 }}>
-                <span className="ds-body-sm" style={{ color: "var(--ds-text-muted)" }}>
-                  {invalid
-                    ? "Choose a supported video to continue."
-                    : "Choose a video to continue."}
+                }}
+              >
+                <span className="ish-dropzone-icon" aria-hidden="true">
+                  <UploadCloud size={30} strokeWidth={1.7} />
                 </span>
-                <Button variant="primary" onClick={handleSubmit} disabled>
-                  Submit for Translation
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <div className="ds-stage-viewport ds-on-dark">
+                <span className="ish-dropzone-title">
+                  {isDragging ? "Drop your video here" : "Drag a video here, or browse"}
+                </span>
+                <span className="ish-dropzone-hint">MP4, WebM or MOV · up to {MAX_MB} MB · {criteria.clip.minDurationSeconds}–{criteria.clip.maxDurationSeconds} s</span>
+                <span className="ds-btn ds-btn--secondary ds-btn--sm ish-dropzone-btn" aria-hidden="true">
+                  Browse files
+                </span>
+              </label>
+            ) : (
+              <div className={`ish-stage is-preview ${invalid ? "is-invalid" : ""}`.trim()}>
                 <video
                   ref={videoRef}
-                  className="ds-stage-video ds-stage-video--contain"
+                  className="ish-stage-video is-contain"
                   src={videoUrl}
                   controls
                   playsInline
@@ -402,252 +314,144 @@ export default function UploadVideo({ user }) {
                       handlePreviewError(videoUrl);
                       return;
                     }
-                    setDuration(
-                      Number.isFinite(video.duration) && video.duration >= 0
-                        ? video.duration
-                        : null
-                    );
+                    setDuration(Number.isFinite(video.duration) && video.duration >= 0 ? video.duration : null);
                     setPreviewError("");
                     setPreviewState("ready");
                   }}
                   onError={() => handlePreviewError(videoUrl)}
                 />
               </div>
-
-              <div style={{ padding: "var(--ds-space-5)", display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-                {previewState === "loading" && (
-                  <AuthFeedback
-                    variant="info"
-                    title="Checking video preview"
-                  >
-                    <p>
-                      Wait for the browser to load the video metadata before
-                      submitting.
-                    </p>
-                  </AuthFeedback>
-                )}
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "var(--ds-space-3)",
-                    padding: "var(--ds-space-3) var(--ds-space-4)",
-                    borderRadius: "var(--ds-radius-md)",
-                    backgroundColor: "var(--ds-bg-sunken)",
-                    border: "1px solid var(--ds-border-subtle)",
-                  }}
-                >
-                  <FileVideo
-                    size={22}
-                    strokeWidth={1.75}
-                    style={{ color: "var(--ds-text-link)", flexShrink: 0 }}
-                    aria-hidden="true"
-                  />
-                  <div style={{ minInlineSize: 0, flex: "1 1 auto" }}>
-                    <strong
-                      title={file.name}
-                      style={{
-                        display: "block",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {file.name}
-                    </strong>
-                    <span
-                      className="ds-tabular"
-                      style={{ fontSize: "0.875rem", color: "var(--ds-text-secondary)" }}
-                    >
-                      {formatFileSize(file.size)}
-                      {duration === null
-                        ? ` · ${previewState === "loading" ? "Reading duration…" : "Duration unavailable"}`
-                        : ` · ${formatDuration(duration)}`}
-                    </span>
-                  </div>
-                </div>
-
-                {previewError && (
-                  <AuthFeedback variant="error" title="Video preview failed">
-                    <p>{previewError}</p>
-                  </AuthFeedback>
-                )}
-
-                {submissionNotice && (
-                  <AuthFeedback
-                    variant="error"
-                    title="Translation failed"
-                  >
-                    <p>{submissionNotice}</p>
-                  </AuthFeedback>
-                )}
-
-                {result && <TranslationOutput result={result} />}
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "var(--ds-space-3)",
-                  }}
-                >
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--ds-space-3)" }}>
-                    <Button
-                      variant="secondary"
-                      onClick={() => inputRef.current?.click()}
-                    >
-                      Replace Video
-                    </Button>
-                    <Button variant="tertiary" onClick={removeVideo}>
-                      <Trash2 size={16} strokeWidth={1.75} aria-hidden="true" />
-                      <span>Remove Video</span>
-                    </Button>
-                  </div>
-
-                  <Button
-                    variant="primary"
-                    onClick={handleSubmit}
-                    disabled={!hasValidPreview}
-                    loading={submitting}
-                    loadingLabel="Translating…"
-                  >
-                    Submit for Translation
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-          </section>
-        </StaggerItem>
-
-        <StaggerItem y={14}>
-          <aside style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-          <div className="ds-mobile-tips-only">
-            <details className="ds-mobile-tips-details">
-              <summary>
-                <span>Before you upload</span>
-                <ChevronDown size={18} strokeWidth={2} aria-hidden="true" />
-              </summary>
-              <ul
-                className="ds-tips-list"
-                style={{ listStyle: "none", marginTop: "var(--ds-space-3)" }}
-              >
-                <Tip icon={FileVideo} title="Choose a video file">
-                  MP4, WebM, or browser-playable AVI.
-                </Tip>
-                <Tip icon={ScanFace} title="Keep signing clearly visible">
-                  Your face, hands and upper body should stay in view.
-                </Tip>
-                <Tip icon={Sun} title="Check the recording">
-                  Use a clear, well-lit video with one complete thought.
-                </Tip>
-              </ul>
-            </details>
-          </div>
-
-          <section className="ds-tips-panel ds-desktop-tips-only">
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-              <Video size={20} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-              <h2 className="ds-h4">Before you upload</h2>
-            </div>
-
-            <ul className="ds-tips-list" style={{ listStyle: "none" }}>
-              <Tip icon={FileVideo} title="Choose a video file">
-                MP4, WebM, or browser-playable AVI.
-              </Tip>
-              <Tip icon={ScanFace} title="Keep signing clearly visible">
-                Your face, hands and upper body should stay in view.
-              </Tip>
-              <Tip icon={Sun} title="Check the recording">
-                Use a clear, well-lit video with one complete thought.
-              </Tip>
-            </ul>
-          </section>
-
-          <section className="ds-tips-panel">
-            <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)" }}>
-              <PlayCircle size={20} strokeWidth={1.75} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-              <h2 className="ds-h4">You’re in control</h2>
-            </div>
-            <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-              Review your video before submitting it. You can replace or remove
-              it if you picked the wrong file.
-            </p>
-            <div className="ds-dropzone-chips" style={{ justifyContent: "flex-start" }}>
-              <span className="ds-format-chip">MP4</span>
-              <span className="ds-format-chip">WEBM</span>
-              <span className="ds-format-chip">AVI</span>
-            </div>
-          </section>
-          </aside>
-        </StaggerItem>
-      </StaggerContainer>
-
-      <nav
-        className="ds-stepper"
-        style={{ marginBlockStart: "var(--ds-space-6)" }}
-        aria-label="Video workflow"
-      >
-        <div
-          className={`ds-step ${!hasValidPreview ? "is-current" : "is-done"}`}
-          aria-current={!hasValidPreview ? "step" : undefined}
-        >
-          <span className="ds-step-marker" aria-hidden="true">
-            {hasValidPreview ? (
-              <CheckCircle2 size={16} strokeWidth={2.25} />
-            ) : (
-              <Upload size={16} strokeWidth={2} />
             )}
-          </span>
-          <div>
-            <span>Choose your video</span>
-            <span className="ds-step-note">MP4, WebM, or AVI up to 250 MB</span>
-          </div>
+
+            {hasSelection && (
+              <div className="ish-file-card">
+                <span className="ish-file-icon" aria-hidden="true">
+                  <FileVideo size={20} strokeWidth={1.8} />
+                </span>
+                <div className="ish-file-copy">
+                  <strong className="ish-truncate" title={file.name}>
+                    {file.name}
+                  </strong>
+                  <span>
+                    {formatFileSize(file.size)}
+                    {previewState === "loading"
+                      ? " · Checking…"
+                      : duration !== null
+                        ? ` · ${formatDuration(duration)}`
+                        : ""}
+                  </span>
+                </div>
+                {!submitting && !result && (
+                  <div className="ish-file-actions">
+                    <Button variant="ghost" size="sm" onClick={() => inputRef.current?.click()}>
+                      Replace
+                    </Button>
+                    <button type="button" className="ish-icon-toggle" onClick={removeVideo} aria-label="Remove video">
+                      <X size={18} strokeWidth={2} aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(fileError || previewError) && (
+              <AuthFeedback variant="error" title={fileErrorName ? `Can’t use ${fileErrorName}` : "Can’t use this video"}>
+                <p>{fileError || previewError}</p>
+              </AuthFeedback>
+            )}
+
+            {qualityFailure && (
+              <QualityFailure
+                result={qualityFailure}
+                actionLabel="Upload another video"
+                actionIcon={UploadCloud}
+                onAction={() => {
+                  removeVideo();
+                  inputRef.current?.click();
+                }}
+              />
+            )}
+
+            {qualityPassed && !qualityFailure && <QualityPassed result={qualityPassed} />}
+
+            {hasSelection && !result && !qualityFailure && (
+              <div className="ish-controls ish-stack ish-stack--3">
+                {!qualityPassed && <ConsentCheck checked={consent} onChange={setConsent} />}
+                <Button
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  onClick={handleSubmit}
+                  disabled={!hasValidPreview || !consent}
+                  loading={submitting}
+                  loadingLabel="Working…"
+                >
+                  <span>Check &amp; translate</span>
+                  <ArrowRight size={18} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
+                </Button>
+                {submitting && <CheckProgress value={progress} label={progressLabel} />}
+                {IS_DEMO_MODE && <p className="ish-demo-note">Demo mode: checked in your browser, storage is simulated.</p>}
+              </div>
+            )}
+
+            {submissionNotice && (
+              <AuthFeedback variant="error" title="Translation failed">
+                <p>{submissionNotice}</p>
+              </AuthFeedback>
+            )}
+          </section>
+
+          <aside className="ish-checklist" aria-labelledby="ish-upload-tips">
+            <h2 id="ish-upload-tips" className="ds-h4">
+              For the best result
+            </h2>
+            <ul>
+              <li>
+                <ScanFace size={20} strokeWidth={1.8} aria-hidden="true" />
+                <span>Face and upper body clearly visible</span>
+              </li>
+              <li>
+                <Hand size={20} strokeWidth={1.8} aria-hidden="true" />
+                <span>Both hands stay in the frame</span>
+              </li>
+              <li>
+                <Scissors size={20} strokeWidth={1.8} aria-hidden="true" />
+                <span>One phrase, at least 480p</span>
+              </li>
+              <li>
+                <ShieldCheck size={20} strokeWidth={1.8} aria-hidden="true" />
+                <span>Only videos that pass are stored, privately</span>
+              </li>
+            </ul>
+          </aside>
         </div>
 
-        <div
-          className={`ds-step ${hasValidPreview ? "is-current" : ""}`}
-          aria-current={hasValidPreview ? "step" : undefined}
-        >
-          <span className="ds-step-marker" aria-hidden="true">
-            <PlayCircle size={16} strokeWidth={2} />
-          </span>
-          <div>
-            <span>Review your video</span>
-            <span className="ds-step-note">Verify playback and framing</span>
-          </div>
-        </div>
-
-        <div className="ds-step">
-          <span className="ds-step-marker" aria-hidden="true">
-            <FileVideo size={16} strokeWidth={2} />
-          </span>
-          <div>
-            <span>Submit for translation</span>
-            <span className="ds-step-note">Available when backend connects</span>
-          </div>
-        </div>
-      </nav>
-
-      <p
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "var(--ds-space-2)",
-          marginBlockStart: "var(--ds-space-4)",
-          fontSize: "0.875rem",
-          color: "var(--ds-text-muted)",
-        }}
-      >
-        <Info size={16} strokeWidth={1.75} aria-hidden="true" />
-        <span>
-          Uploading a video does not start translation. Submission will be
-          available when backend integration is ready.
-        </span>
-      </p>
+        <AnimatePresence>
+          {result && (
+            <motion.div
+              className="ish-result-grid"
+              initial={reduced ? false : { opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduced ? { opacity: 0 } : { opacity: 0, y: 8 }}
+              transition={{ duration: reduced ? 0.01 : 0.35, ease: ISHARA_EASE }}
+            >
+              <div className="ish-stack ish-stack--4">
+                  <TranslationOutput result={result} />
+                  <div className="ish-cluster">
+                    <Button variant="primary" onClick={startOver}>
+                      <UploadCloud size={16} strokeWidth={2} aria-hidden="true" />
+                      <span>Upload another</span>
+                    </Button>
+                    <Button variant="ghost" to="/dashboard/translation-history">
+                      View history
+                    </Button>
+                  </div>
+                </div>
+              <AvatarPanel state="unavailable" />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </UserShell>
   );
 }

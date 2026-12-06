@@ -45,14 +45,14 @@ const NAV_ITEMS = [
   },
   {
     path: "/dashboard/live-camera",
-    label: "Live Camera",
+    label: "Camera",
     mobileLabel: "Camera",
     ariaLabel: "Live Camera",
     Icon: Video,
   },
   {
     path: "/dashboard/upload-video",
-    label: "Upload Video",
+    label: "Upload",
     mobileLabel: "Upload",
     ariaLabel: "Upload Video",
     Icon: Upload,
@@ -63,13 +63,6 @@ const NAV_ITEMS = [
     mobileLabel: "History",
     ariaLabel: "Translation History",
     Icon: History,
-  },
-  {
-    path: "/dashboard/profile-settings",
-    label: "Profile",
-    mobileLabel: "Profile",
-    ariaLabel: "Profile and Settings",
-    Icon: UserRound,
   },
 ];
 
@@ -163,7 +156,19 @@ export default function UserShell({
 
       <header className="ds-user-topbar">
         <div className="ds-user-topbar-inner">
-          <Logo to="/dashboard" surface="light" ariaLabel="Ishara.ai dashboard" />
+          <div className="ish-topbar-brand">
+            <Logo to="/dashboard" surface="light" ariaLabel="Ishara.ai dashboard" />
+            {IS_DEMO_MODE && (
+              <span
+                className="ish-demo-pill"
+                title="Demo mode: you are viewing sample data. Nothing is saved to a real account."
+              >
+                <span className="ish-demo-pill-dot" aria-hidden="true" />
+                Demo
+                <span className="ds-sr-only"> mode: sample data, nothing is saved</span>
+              </span>
+            )}
+          </div>
 
           <nav className="ds-user-nav" aria-label="User dashboard navigation">
             {NAV_ITEMS.map(({ path, label, ariaLabel }) => {
@@ -202,13 +207,10 @@ export default function UserShell({
                 {name}
               </span>
               <ChevronDown
-                size={15}
+                size={16}
                 strokeWidth={2}
                 aria-hidden="true"
-                style={{
-                  transform: desktopMenuOpen ? "rotate(180deg)" : "rotate(0deg)",
-                  transition: "transform var(--ds-dur-fast) var(--ds-ease-standard)",
-                }}
+                className={`ish-chevron ${desktopMenuOpen ? "is-open" : ""}`.trim()}
               />
             </button>
 
@@ -228,9 +230,11 @@ export default function UserShell({
                     <div className="ds-popover-identity">
                       <strong>{name}</strong>
                       {email && <small>{email}</small>}
-                      <div style={{ marginBlockStart: "0.25rem" }}>
-                        <StatusBadge status={isAdmin ? "Admin" : "User"} />
-                      </div>
+                      {isAdmin && (
+                        <div className="ish-mt-1">
+                          <StatusBadge status="Admin" />
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -335,27 +339,23 @@ export default function UserShell({
         onClose={() => setAccountSheetOpen(false)}
         title="Account"
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)" }}>
+        <div className="ish-stack">
+          <div className="ish-sheet-identity">
             <Avatar name={name} size="md" />
-            <div style={{ minInlineSize: 0 }}>
-              <strong style={{ display: "block", fontSize: "1rem" }}>{name}</strong>
-              {email && (
-                <span style={{ display: "block", fontSize: "0.875rem", color: "var(--ds-text-muted)", wordBreak: "break-word" }}>
-                  {email}
-                </span>
-              )}
+            <div className="ish-sheet-identity-copy">
+              <strong>{name}</strong>
+              {email && <span>{email}</span>}
             </div>
           </div>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-2)" }}>
+          <div className="ish-stack ish-stack--2">
             <Link
               to="/dashboard/profile-settings"
               className="ds-menu-item"
               onClick={() => setAccountSheetOpen(false)}
             >
               <UserRound size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>Profile / Settings</span>
+              <span>Profile &amp; settings</span>
             </Link>
             {IS_DEMO_MODE ? (
               <button

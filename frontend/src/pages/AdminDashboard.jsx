@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, FilePenLine, Plus, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import AdminActivityChart from "../components/admin/AdminActivityChart";
+import AdminVideoWidget from "../components/admin/AdminVideoWidget";
 import AdminDemoNotice from "../components/admin/AdminDemoNotice";
 import AuthFeedback from "../components/AuthFeedback";
 import Button from "../components/ds/Button";
@@ -248,6 +249,10 @@ export default function AdminDashboard() {
           <AdminActivityChart data={analyticsSeries} />
         </StaggerItem>
       )}
+
+      <StaggerItem>
+        <AdminVideoWidget videos={summary?.videos} loading={summary === null && !error} />
+      </StaggerItem>
 
       <StaggerItem>
         <section className="ds-overview-grid" aria-label="Activity and availability">

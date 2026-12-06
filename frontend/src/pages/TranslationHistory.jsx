@@ -1,36 +1,31 @@
-import { useEffect, useMemo, useState } from "react";
-import { Clock, Search, SlidersHorizontal, Video, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Camera, Clock3, Search, Trash2, Upload, Video, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { IS_DEMO_MODE, getDemoTranslationHistory } from "../api/demoStore";
-import { getMyTranslations, toHistoryRecord } from "../api/translations";
+import { deleteMyTranslation, getMyTranslations, toHistoryRecord } from "../api/translations";
 import AuthFeedback from "../components/AuthFeedback";
-import AdminDemoNotice from "../components/admin/AdminDemoNotice";
-import BottomSheet from "../components/ds/BottomSheet";
 import Button from "../components/ds/Button";
-import EmptyState from "../components/ds/EmptyState";
-import PageHeader from "../components/ds/PageHeader";
-import StatusBadge from "../components/ds/StatusBadge";
+import ConfirmDialog from "../components/ds/ConfirmDialog";
+import Skeleton from "../components/ds/Skeleton";
 import UserShell from "../components/ds/UserShell";
-import {
-  ISHARA_EASE,
-  StaggerContainer,
-  StaggerItem,
-  usePrefersReducedMotion,
-} from "../components/ds/MotionPrimitives";
+import MyVideos from "../components/quality/MyVideos";
+import { useToast } from "../components/ds/Toast";
+import { ISHARA_EASE, usePrefersReducedMotion } from "../components/ds/MotionPrimitives";
 
-const EMPTY_RECORDS = [];
+const SOURCES = [
+  { value: "all", label: "All" },
+  { value: "camera", label: "Camera" },
+  { value: "upload", label: "Upload" },
+];
 
-const STATUS_LABELS = {
-  completed: "Completed",
-  processing: "Processing",
-  failed: "Failed",
-};
-
-const DATE_LABELS = {
+const DATE_RANGES = {
+  any: "Any time",
   today: "Today",
   "7days": "Last 7 days",
   "30days": "Last 30 days",
 };
+
+const LONG_TEXT = 90;
 
 function getRecordDate(record) {
   const value = record.created_at ?? record.createdAt ?? record.date;
@@ -38,494 +33,330 @@ function getRecordDate(record) {
   return date && !Number.isNaN(date.getTime()) ? date : null;
 }
 
-function formatDate(date) {
+function formatWhen(date) {
   if (!date) return "Date unavailable";
-  return date.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
+  const day = date.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `${day} · ${time}`;
 }
 
-function formatTime(date) {
-  if (!date) return "";
-  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return "";
+  const total = Math.floor(seconds);
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
-function formatDuration(duration) {
-  if (typeof duration === "string" && duration.trim()) return duration;
-  if (!Number.isFinite(duration) || duration < 0)
-    return "Duration unavailable";
-  const totalSeconds = Math.floor(duration);
-  return `${String(Math.floor(totalSeconds / 60)).padStart(2, "0")}:${String(totalSeconds % 60).padStart(2, "0")}`;
+function sourceOf(record) {
+  return /camera|live/i.test(`${record.source} ${record.source_language || ""}`) ? "camera" : "upload";
 }
 
-function getBadgeText(status) {
-  const normalized = String(status || "unknown").toLowerCase();
-  if (normalized === "completed") return "Completed";
-  if (normalized === "processing") return "Processing";
-  if (normalized === "failed") return "Failed";
-  return "Status unavailable";
-}
-
-function HistoryRow({ record }) {
+function HistoryItem({ record, onDelete }) {
+  const [expanded, setExpanded] = useState(false);
   const date = getRecordDate(record);
-  const source =
-    record.source || record.file_name || record.fileName || "Video translation";
-  const badgeText = getBadgeText(record.status);
+  const camera = sourceOf(record) === "camera";
+  const Icon = camera ? Video : Upload;
+  const text = record.gloss_preview || record.source || "Video translation";
+  const isLong = text.length > LONG_TEXT;
+  const duration = formatDuration(record.duration_seconds ?? record.duration);
+  const status = String(record.status || "completed").toLowerCase();
 
   return (
-    <tr>
-      <td className="ds-td-primary" data-label="Translation">
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)" }}>
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              inlineSize: "2.25rem",
-              blockSize: "2.25rem",
-              borderRadius: "var(--ds-radius-sm)",
-              background: "var(--ish-brand-gradient-soft)",
-              border: "1px solid rgba(11, 132, 180, 0.24)",
-              color: "var(--ds-text-link)",
-              flexShrink: 0,
-            }}
-            aria-hidden="true"
-          >
-            <Video size={18} strokeWidth={1.75} />
+    <>
+      <span className={`ish-recent-icon ${camera ? "is-camera" : ""}`.trim()} aria-hidden="true">
+        <Icon size={18} strokeWidth={1.9} />
+      </span>
+
+      <div className="ish-history-main">
+        <p className={`ish-history-text ${expanded ? "is-expanded" : ""}`.trim()}>{text}</p>
+          {status !== "completed" && (
+          <span className={`ish-status ish-status--${status}`}>
+            {status === "processing" ? "Processing" : status === "failed" ? "Failed" : status}
           </span>
-          <div>
-            <strong style={{ display: "block" }}>{source}</strong>
-            <small style={{ color: "var(--ds-text-muted)", fontSize: "0.8125rem" }}>
-              {record.gloss_preview
-                ? `${record.source_language || "PSL video"} · ${record.gloss_preview}`
-                : record.source_language || "PSL video"}
-            </small>
-          </div>
-        </div>
-      </td>
-
-      <td data-label="Date & time">
-        <div>
-          <span>{formatDate(date)}</span>
-          {date && (
-            <small style={{ display: "block", color: "var(--ds-text-muted)", fontSize: "0.8125rem" }}>
-              {formatTime(date)}
-            </small>
+        )}
+        {isLong && (
+          <button
+            type="button"
+            className="ish-link-btn"
+            onClick={() => setExpanded((value) => !value)}
+            aria-expanded={expanded}
+          >
+            {expanded ? "Show less" : "Show more"}
+          </button>
+        )}
+        <p className="ish-recent-meta">
+          <span className="ish-truncate">{record.source}</span>
+          <span aria-hidden="true">·</span>
+          <span className="ish-nowrap">{formatWhen(date)}</span>
+          {duration && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="ish-nowrap">
+                <Clock3 size={13} strokeWidth={2} aria-hidden="true" /> {duration}
+              </span>
+            </>
           )}
-        </div>
-      </td>
+        </p>
+      </div>
 
-      <td data-label="Duration" className="ds-tabular">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "0.375rem" }}>
-          <Clock size={15} strokeWidth={1.75} aria-hidden="true" />
-          <span>{formatDuration(record.duration_seconds ?? record.duration)}</span>
-        </span>
-      </td>
-
-      <td data-label="Status">
-        <StatusBadge status={badgeText} />
-      </td>
-    </tr>
+      <div className="ish-history-side">
+        <button
+          type="button"
+          className="ish-icon-toggle is-danger"
+          onClick={() => onDelete(record)}
+          aria-label={`Delete translation from ${formatWhen(date)}`}
+        >
+          <Trash2 size={18} strokeWidth={1.9} aria-hidden="true" />
+        </button>
+      </div>
+    </>
   );
 }
 
 export default function TranslationHistory({ user, records }) {
   const reduced = usePrefersReducedMotion();
+  const toast = useToast();
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [dateFilter, setDateFilter] = useState("any");
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-
-  const [remoteRecords, setRemoteRecords] = useState(null);
+  const [source, setSource] = useState("all");
+  const [range, setRange] = useState("any");
+  const [sort, setSort] = useState("newest");
+  const [items, setItems] = useState(() =>
+    Array.isArray(records) ? records : IS_DEMO_MODE ? getDemoTranslationHistory() : null
+  );
   const [loadError, setLoadError] = useState("");
+  const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    if (IS_DEMO_MODE || Array.isArray(records)) return undefined;
+  const load = useCallback(() => {
+    if (IS_DEMO_MODE || Array.isArray(records)) return () => {};
     let active = true;
+    setLoadError("");
+    setItems(null);
     getMyTranslations()
-      .then((items) => {
-        if (active) setRemoteRecords(items.map(toHistoryRecord));
-      })
+      .then((data) => active && setItems((data || []).map(toHistoryRecord)))
       .catch((error) => {
-        if (active) setLoadError(error.message || "Could not load history.");
+        if (!active) return;
+        setItems([]);
+        setLoadError(error.message || "Could not load your history.");
       });
     return () => {
       active = false;
     };
   }, [records]);
 
-  const historyRecords = Array.isArray(records)
-    ? records
-    : IS_DEMO_MODE
-      ? getDemoTranslationHistory()
-      : remoteRecords ?? EMPTY_RECORDS;
+  useEffect(() => load(), [load]);
 
-  const filteredRecords = useMemo(() => {
+  const filtered = useMemo(() => {
+    if (!items) return [];
     const now = new Date();
-    const startOfToday = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate()
-    );
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const cutoff =
-      dateFilter === "today"
+      range === "today"
         ? startOfToday
-        : dateFilter === "7days"
+        : range === "7days"
           ? new Date(now.getTime() - 7 * 86400000)
-          : dateFilter === "30days"
+          : range === "30days"
             ? new Date(now.getTime() - 30 * 86400000)
             : null;
-    return historyRecords
+    const needle = query.trim().toLocaleLowerCase();
+
+    return items
       .filter((record) => {
-        const searchable = [
-          record.source,
-          record.file_name,
-          record.fileName,
-          record.source_language,
-          record.gloss_preview,
-        ]
+        const haystack = [record.source, record.source_language, record.gloss_preview]
           .filter(Boolean)
           .join(" ")
           .toLocaleLowerCase();
-        const matchesQuery = searchable.includes(
-          query.trim().toLocaleLowerCase()
-        );
-        const matchesStatus =
-          statusFilter === "all" ||
-          String(record.status || "").toLowerCase() === statusFilter;
-        const date = getRecordDate(record);
-        const withinDateRange = Boolean(
-          date && cutoff && date >= cutoff && date <= now
-        );
-        const matchesDate = !cutoff || withinDateRange;
-        return matchesQuery && matchesStatus && matchesDate;
+        if (needle && !haystack.includes(needle)) return false;
+        if (source !== "all" && sourceOf(record) !== source) return false;
+        if (cutoff) {
+          const date = getRecordDate(record);
+          if (!date || date < cutoff) return false;
+        }
+        return true;
       })
-      .sort(
-        (left, right) =>
-          (getRecordDate(right)?.getTime() || 0) -
-          (getRecordDate(left)?.getTime() || 0)
-      );
-  }, [dateFilter, historyRecords, query, statusFilter]);
+      .sort((a, b) => {
+        const da = getRecordDate(a)?.getTime() ?? 0;
+        const db = getRecordDate(b)?.getTime() ?? 0;
+        return sort === "newest" ? db - da : da - db;
+      });
+  }, [items, query, source, range, sort]);
+
+  const hasFilters = query || source !== "all" || range !== "any";
 
   function clearFilters() {
     setQuery("");
-    setStatusFilter("all");
-    setDateFilter("any");
+    setSource("all");
+    setRange("any");
   }
 
-  const activeFilterCount =
-    (statusFilter !== "all" ? 1 : 0) + (dateFilter !== "any" ? 1 : 0);
+  async function confirmDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      if (!IS_DEMO_MODE) await deleteMyTranslation(pendingDelete.id);
+      setItems((list) => (list || []).filter((item) => item.id !== pendingDelete.id));
+      toast.success(IS_DEMO_MODE ? "Removed from this demo view" : "Translation deleted");
+      setPendingDelete(null);
+    } catch (error) {
+      toast.error(error.message || "Could not delete this translation.");
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const total = items?.length ?? 0;
 
   return (
     <UserShell user={user} pageTitle="Translation History">
-      <PageHeader
-        eyebrow="History"
-        title="Translation History"
-        description="Access your previous PSL translations."
-      />
+      <div className="ish-flow">
+        <header className="ish-page-head ish-page-head--row">
+          <div className="ish-stack ish-stack--2">
+            <h1 className="ds-h1">History</h1>
+            <p className="ish-page-lead">
+              {items === null ? "Loading your translations…" : `${total} translation${total === 1 ? "" : "s"}`}
+            </p>
+          </div>
+          <Button variant="primary" to="/dashboard/live-camera">
+            <Camera size={18} strokeWidth={2} aria-hidden="true" />
+            <span>New translation</span>
+          </Button>
+        </header>
 
-      {loadError && (
-        <div style={{ marginBlockStart: "var(--ds-space-4)" }}>
+        <div className="ish-toolbar" role="search">
+          <label className="ish-search">
+            <Search size={18} strokeWidth={2} aria-hidden="true" />
+            <span className="ds-sr-only">Search translations</span>
+            <input
+              className="ds-input"
+              type="search"
+              placeholder="Search text or file name"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            {query && (
+              <button type="button" className="ish-search-clear" onClick={() => setQuery("")} aria-label="Clear search">
+                <X size={16} strokeWidth={2} aria-hidden="true" />
+              </button>
+            )}
+          </label>
+
+          <div className="ish-segmented" role="radiogroup" aria-label="Source">
+            {SOURCES.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                role="radio"
+                aria-checked={source === option.value}
+                className={source === option.value ? "is-active" : undefined}
+                onClick={() => setSource(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="ish-toolbar-selects">
+            <label className="ds-sr-only" htmlFor="ish-history-range">
+              Date range
+            </label>
+            <select id="ish-history-range" className="ds-select" value={range} onChange={(e) => setRange(e.target.value)}>
+              {Object.entries(DATE_RANGES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+            <label className="ds-sr-only" htmlFor="ish-history-sort">
+              Sort
+            </label>
+            <select id="ish-history-sort" className="ds-select" value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+            </select>
+          </div>
+        </div>
+
+        {loadError && (
           <AuthFeedback variant="error" title="History unavailable">
             <p>{loadError}</p>
+            <div className="ish-mt-4">
+              <Button variant="secondary" size="sm" onClick={load}>
+                Try again
+              </Button>
+            </div>
           </AuthFeedback>
-        </div>
-      )}
-
-      {IS_DEMO_MODE && (
-        <div style={{ marginBlockStart: "var(--ds-space-4)" }}>
-          <AdminDemoNotice>
-            Showing sample translation records (Demo Data) for frontend preview. Real translation inference is disconnected in Demo Mode.
-          </AdminDemoNotice>
-        </div>
-      )}
-
-      <section
-        className="ds-toolbar"
-        style={{ marginBlockStart: "var(--ds-space-6)" }}
-        aria-label="Search and filter translations"
-      >
-        <div className="ds-search-wrap">
-          <Search
-            size={18}
-            strokeWidth={1.75}
-            className="ds-search-icon"
-            aria-hidden="true"
-          />
-          <label htmlFor="history-search" className="ds-sr-only">
-            Search translations
-          </label>
-          <input
-            id="history-search"
-            className="ds-input"
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by title"
-          />
-          {query && (
-            <button
-              type="button"
-              className="ds-search-clear"
-              onClick={() => setQuery("")}
-              aria-label="Clear search"
-            >
-              <X size={16} strokeWidth={2} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-
-        <div className="ds-toolbar-filters ds-toolbar-filters--collapsible">
-          <div className="ds-toolbar-filter-item">
-            <label htmlFor="history-status">Status</label>
-            <select
-              id="history-status"
-              className="ds-select ds-select--toolbar"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="all">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="processing">Processing</option>
-              <option value="failed">Failed</option>
-            </select>
-          </div>
-
-          <div className="ds-toolbar-filter-item">
-            <label htmlFor="history-date">Date</label>
-            <select
-              id="history-date"
-              className="ds-select ds-select--toolbar"
-              value={dateFilter}
-              onChange={(event) => setDateFilter(event.target.value)}
-            >
-              <option value="any">Any date</option>
-              <option value="today">Today</option>
-              <option value="7days">Last 7 days</option>
-              <option value="30days">Last 30 days</option>
-            </select>
-          </div>
-
-          <Button variant="secondary" size="md" onClick={clearFilters}>
-            Clear filters
-          </Button>
-        </div>
-
-        <Button
-          variant="secondary"
-          size="sm"
-          className="ds-filter-trigger"
-          onClick={() => setMobileFiltersOpen(true)}
-        >
-          <SlidersHorizontal size={16} strokeWidth={2} aria-hidden="true" />
-          <span>
-            Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}
-          </span>
-        </Button>
-      </section>
-
-      <AnimatePresence>
-        {activeFilterCount > 0 && (
-          <motion.div
-            className="ds-active-chips"
-            aria-label="Active filters"
-            initial={reduced ? false : { opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: reduced ? 0.01 : 0.18, ease: ISHARA_EASE }}
-          >
-            {statusFilter !== "all" && (
-              <button
-                type="button"
-                className="ds-chip is-active"
-                onClick={() => setStatusFilter("all")}
-              >
-                <span>Status: {STATUS_LABELS[statusFilter] || statusFilter}</span>
-                <X size={14} strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
-            {dateFilter !== "any" && (
-              <button
-                type="button"
-                className="ds-chip is-active"
-                onClick={() => setDateFilter("any")}
-              >
-                <span>Date: {DATE_LABELS[dateFilter] || dateFilter}</span>
-                <X size={14} strokeWidth={2} aria-hidden="true" />
-              </button>
-            )}
-          </motion.div>
         )}
-      </AnimatePresence>
 
-      <StaggerContainer stagger={0.05} delay={0.03}>
-        <StaggerItem y={12}>
-      {historyRecords.length > 0 ? (
-        <>
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              justifyContent: "space-between",
-              gap: "var(--ds-space-2)",
-              marginBlockEnd: "var(--ds-space-3)",
-              fontSize: "0.875rem",
-              color: "var(--ds-text-muted)",
-            }}
-          >
-            <span>
-              {filteredRecords.length}{" "}
-              {filteredRecords.length === 1 ? "translation" : "translations"}
-              {query.trim() ? ` found for “${query.trim()}”` : ""}
-            </span>
-            <span>Newest first</span>
-          </div>
-
-          {filteredRecords.length ? (
-            <section
-              className="ds-table-card ds-table-card--responsive"
-              aria-label="Translation records"
-            >
-              <div className="ds-table-scroll">
-                <table className="ds-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Translation</th>
-                      <th scope="col">Date &amp; time</th>
-                      <th scope="col">Duration</th>
-                      <th scope="col">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredRecords.map((record, index) => (
-                      <HistoryRow
-                        key={
-                          record.id ??
-                          `${record.file_name || record.fileName || "translation"}-${record.created_at || record.createdAt || record.date || index}`
-                        }
-                        record={record}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="ds-table-footer">
-                <span>
-                  Translation history appears here when processing becomes
-                  available.
+        <section className="ish-panel ish-panel--list" aria-label="Translations" aria-busy={items === null}>
+          {items === null ? (
+            <ul className="ish-history-list">
+              {[0, 1, 2, 3].map((key) => (
+                <li key={key} className="ish-history-item">
+                  <Skeleton width="2.75rem" height="2.75rem" className="ish-skeleton-tile" />
+                  <div className="ish-stack ish-stack--2 ish-grow">
+                    <Skeleton width="55%" height="1rem" />
+                    <Skeleton width="35%" height="0.875rem" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          ) : filtered.length === 0 ? (
+            total === 0 ? (
+              <div className="ish-empty">
+                <span className="ish-empty-icon" aria-hidden="true">
+                  <Video size={24} strokeWidth={1.8} />
                 </span>
+                <p className="ish-empty-title">Your first translation starts here</p>
+                <p className="ish-empty-text">Record or upload a short PSL video to see it in your history.</p>
+                <Button variant="primary" size="sm" to="/dashboard/live-camera">
+                  Start signing
+                </Button>
               </div>
-            </section>
-          ) : (
-            <section
-              className="ds-card"
-              style={{ padding: "var(--ds-space-6)" }}
-              aria-live="polite"
-            >
-              <EmptyState
-                icon={Search}
-                title="No translations found"
-                description="No records match the current search or filters. Try another search or clear your filters."
-                actions={
-                  <Button variant="secondary" onClick={clearFilters}>
+            ) : (
+              <div className="ish-empty">
+                <span className="ish-empty-icon" aria-hidden="true">
+                  <Search size={24} strokeWidth={1.8} />
+                </span>
+                <p className="ish-empty-title">No matches</p>
+                <p className="ish-empty-text">Try a different search or clear the filters.</p>
+                {hasFilters && (
+                  <Button variant="secondary" size="sm" onClick={clearFilters}>
                     Clear filters
                   </Button>
-                }
-              />
-            </section>
+                )}
+              </div>
+            )
+          ) : (
+            <ul className="ish-history-list">
+              <AnimatePresence initial={false}>
+                {filtered.map((record) => (
+                  <motion.li
+                    key={record.id}
+                    className="ish-history-item"
+                    layout={!reduced}
+                    initial={false}
+                    exit={reduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                    transition={{ duration: reduced ? 0.01 : 0.22, ease: ISHARA_EASE }}
+                  >
+                    <HistoryItem record={record} onDelete={setPendingDelete} />
+                  </motion.li>
+                ))}
+              </AnimatePresence>
+            </ul>
           )}
-        </>
-      ) : (
-        <section
-          className="ds-card"
-          style={{ padding: "var(--ds-space-8) var(--ds-space-4)" }}
-          aria-labelledby="ds-history-empty-title"
-        >
-          <EmptyState
-            useHandTrace
-            titleId="ds-history-empty-title"
-            title="Your first translation starts here"
-            description="No translations yet. Record your signing or choose a PSL video. Your translation history will appear here once translation processing is available."
-            actions={
-              <>
-                <Button variant="primary" to="/dashboard/live-camera">
-                  Open Camera
-                </Button>
-                <Button variant="secondary" to="/dashboard/upload-video">
-                  Choose Video
-                </Button>
-              </>
-            }
-            footnote="One complete thought. One step closer to connection."
-          />
         </section>
-      )}
-        </StaggerItem>
-      </StaggerContainer>
 
-      <BottomSheet
-        open={mobileFiltersOpen}
-        onClose={() => setMobileFiltersOpen(false)}
-        title="Filter translations"
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "var(--ds-space-4)" }}>
-          <div className="ds-field">
-            <label className="ds-field-label" htmlFor="mobile-history-status">
-              Status
-            </label>
-            <select
-              id="mobile-history-status"
-              className="ds-select"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value)}
-            >
-              <option value="all">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="processing">Processing</option>
-              <option value="failed">Failed</option>
-            </select>
-          </div>
+        <MyVideos />
+      </div>
 
-          <div className="ds-field">
-            <label className="ds-field-label" htmlFor="mobile-history-date">
-              Date
-            </label>
-            <select
-              id="mobile-history-date"
-              className="ds-select"
-              value={dateFilter}
-              onChange={(event) => setDateFilter(event.target.value)}
-            >
-              <option value="any">Any date</option>
-              <option value="today">Today</option>
-              <option value="7days">Last 7 days</option>
-              <option value="30days">Last 30 days</option>
-            </select>
-          </div>
-
-          <div style={{ display: "flex", gap: "var(--ds-space-3)", marginBlockStart: "var(--ds-space-2)" }}>
-            <Button
-              variant="secondary"
-              fullWidth
-              onClick={() => {
-                clearFilters();
-                setMobileFiltersOpen(false);
-              }}
-            >
-              Clear filters
-            </Button>
-            <Button
-              variant="primary"
-              fullWidth
-              onClick={() => setMobileFiltersOpen(false)}
-            >
-              Done
-            </Button>
-          </div>
-        </div>
-      </BottomSheet>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title="Delete this translation?"
+        description="It will be removed from your history. This can’t be undone."
+        confirmLabel="Delete"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => !deleting && setPendingDelete(null)}
+      />
     </UserShell>
   );
 }

@@ -1,4 +1,4 @@
-import { Suspense, cloneElement, lazy, useEffect, useState } from "react";
+import { Suspense, cloneElement, lazy, useCallback, useEffect, useState } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -33,7 +33,11 @@ const EditArticle = lazy(() => import("./pages/admin/EditArticle"));
 const SystemLogs = lazy(() => import("./pages/admin/SystemLogs"));
 const ProcessingActivity = lazy(() => import("./pages/admin/ProcessingActivity"));
 const ProfileSettings = lazy(() => import("./pages/admin/ProfileSettings"));
+const VideoSubmissions = lazy(() => import("./pages/admin/VideoSubmissions"));
 import { getCurrentUser } from "./api/auth";
+import { peekBootSession } from "./api/session";
+import SplashScreen from "./components/SplashScreen";
+import { ToastProvider } from "./components/ds/Toast";
 import AuthFeedback from "./components/AuthFeedback";
 import AuthLayout from "./components/AuthLayout";
 import PrimaryButton from "./components/PrimaryButton";
@@ -42,11 +46,14 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import "./App.css";
 
 function ProtectedRoute({ children, requiredRole }) {
-  const [user, setUser] = useState(null);
-  const [checkingSession, setCheckingSession] = useState(true);
+  // Reuse the session check the splash screen already made on start-up.
+  const [bootSession] = useState(peekBootSession);
+  const [user, setUser] = useState(bootSession ? bootSession.user : null);
+  const [checkingSession, setCheckingSession] = useState(!bootSession);
   const [sessionError, setSessionError] = useState("");
 
   useEffect(() => {
+    if (bootSession) return undefined;
     let active = true;
 
     async function verifySession() {
@@ -74,7 +81,7 @@ function ProtectedRoute({ children, requiredRole }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [bootSession]);
 
   useEffect(() => {
     function handleSessionExpired() {
@@ -144,7 +151,7 @@ function ProtectedRoute({ children, requiredRole }) {
     return <Navigate to="/dashboard" replace />;
   }
 
-  return cloneElement(children, { user });
+  return cloneElement(children, { user, onUserUpdated: setUser });
 }
 
 function AdminRoute({ children }) {
@@ -152,6 +159,8 @@ function AdminRoute({ children }) {
 }
 
 function App() {
+  const [showSplash, setShowSplash] = useState(true);
+  const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const [adminReducedMotion, setAdminReducedMotion] = useState(() =>
     typeof document !== "undefined"
       ? document.body.classList.contains("ds-pref-reduce-motion")
@@ -181,6 +190,8 @@ function App() {
   return (
     <ErrorBoundary>
     <MotionConfig reducedMotion={adminReducedMotion ? "always" : "user"}>
+      {showSplash && <SplashScreen onDone={handleSplashDone} />}
+      <ToastProvider>
       <BrowserRouter>
         <Suspense
           fallback={
@@ -270,6 +281,7 @@ function App() {
           <Route path="knowledge-base/edit/:articleId" element={<EditArticle />} />
           <Route path="system-logs" element={<SystemLogs />} />
           <Route path="processing-activity" element={<ProcessingActivity />} />
+          <Route path="video-submissions" element={<VideoSubmissions />} />
           <Route path="profile-settings" element={<ProfileSettings />} />
         </Route>
 
@@ -277,6 +289,7 @@ function App() {
       </Routes>
         </Suspense>
     </BrowserRouter>
+      </ToastProvider>
     </MotionConfig>
     </ErrorBoundary>
   );

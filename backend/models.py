@@ -108,6 +108,23 @@ class User(Base):
         nullable=True,
     )
 
+    # Email change requests stay "pending" until the new address is confirmed.
+    # The current email keeps working until then.
+    pending_email: Mapped[str | None] = mapped_column(
+        String(254),
+        nullable=True,
+    )
+
+    pending_email_token_hash: Mapped[str | None] = mapped_column(
+        String(255),
+        nullable=True,
+    )
+
+    pending_email_token_expires: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -398,4 +415,75 @@ class Translation(Base):
         server_default=func.now(),
         nullable=False,
         index=True,
+    )
+
+
+# ==========================================
+# VIDEO QUALITY GATE + PRIVATE STORAGE
+# ==========================================
+from sqlalchemy import JSON, BigInteger  # noqa: E402
+
+
+class VideoSubmission(Base):
+    """A video that PASSED the quality check and is kept in private storage."""
+
+    __tablename__ = "video_submissions"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('accepted', 'under_review', 'approved', 'rejected')",
+            name="ck_video_submissions_status",
+        ),
+        CheckConstraint(
+            "source IN ('camera', 'upload')",
+            name="ck_video_submissions_source",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    # Internal storage key (YYYY/MM/DD/uuid.ext). Never returned by the API.
+    file_key: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    file_ext: Mapped[str] = mapped_column(String(10), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality_check: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default="accepted", default="accepted", index=True
+    )
+    source: Mapped[str] = mapped_column(String(20), nullable=False, default="upload")
+    original_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    consent_given: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
+    )
+    reviewed_by: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class VideoAccessLog(Base):
+    """Audit trail: who viewed, streamed, reviewed or deleted which video."""
+
+    __tablename__ = "video_access_log"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    submission_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("video_submissions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_role: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    action: Mapped[str] = mapped_column(String(30), nullable=False)
+    details: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False, index=True
     )

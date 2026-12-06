@@ -106,11 +106,12 @@ function mapActivity(activity) {
     id: activity.request_id,
     activityId: activity.id,
     source:
-      activity.input_source === "camera"
+      (activity.input_source === "camera"
         ? "Camera"
         : activity.input_source === "upload"
           ? "Upload"
-          : activity.input_source || "—",
+          : activity.input_source || "—") +
+      (activity.output_type === "quality_check" ? " · Quality check" : ""),
     submitted: formatPKTTime(activity.created_at),
     duration: formatDuration(activity.clip_duration_seconds),
     processingTime: formatProcessingTime(

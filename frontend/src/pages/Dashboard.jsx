@@ -1,426 +1,304 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
   Bookmark,
-  BookOpen,
-  Clock,
-  GraduationCap,
+  Camera,
+  ChevronRight,
+  Clock3,
+  Lightbulb,
   Upload,
   Video,
 } from "lucide-react";
-import { motion } from "motion/react";
 import {
   IS_DEMO_MODE,
   getDemoTranslationHistory,
   getDemoUserDashboardInsights,
   toggleDemoSavedSign,
 } from "../api/demoStore";
-import AdminDemoNotice from "../components/admin/AdminDemoNotice";
+import { getMyTranslations, toHistoryRecord } from "../api/translations";
 import Button from "../components/ds/Button";
-import EmptyState from "../components/ds/EmptyState";
-import StatusBadge from "../components/ds/StatusBadge";
+import Skeleton from "../components/ds/Skeleton";
 import UserShell from "../components/ds/UserShell";
+import FluidCanvas from "../components/fx/FluidCanvas";
+import { brandGlowPreset } from "../components/fx/fluidPresets";
 import {
   AnimatedCounter,
-  ISHARA_EASE,
   StaggerContainer,
   StaggerItem,
-  SurfaceCard,
   usePrefersReducedMotion,
 } from "../components/ds/MotionPrimitives";
 
+const TIPS = [
+  "Face the camera with your upper body and both hands in view.",
+  "Even, front-facing light makes hand shapes easier to recognise.",
+  "Sign one complete phrase per recording for the clearest result.",
+  "A plain background behind you helps the camera focus on your hands.",
+];
+
+function greetingFor(date = new Date()) {
+  const hour = date.getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function timeAgo(value) {
+  const then = new Date(value).getTime();
+  if (!Number.isFinite(then)) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - then) / 60000));
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "Yesterday" : `${days} days ago`;
+}
+
+function isCameraRecord(item) {
+  return /camera|live/i.test(`${item.source} ${item.source_language || ""}`);
+}
+
 export default function Dashboard({ user }) {
-  const navigate = useNavigate();
   const reduced = usePrefersReducedMotion();
-  const name = user?.full_name?.trim() || "there";
+  const heroRef = useRef(null);
+  const firstName = user?.full_name?.trim().split(/\s+/)[0] || "there";
 
+  const [records, setRecords] = useState(() =>
+    IS_DEMO_MODE ? getDemoTranslationHistory() : null
+  );
+  const [loadError, setLoadError] = useState("");
   const [insightsVersion, setInsightsVersion] = useState(0);
-  const [signsView, setSignsView] = useState("saved");
+  const [tipIndex, setTipIndex] = useState(() => new Date().getDate() % TIPS.length);
 
-  const recentDemoRecords = IS_DEMO_MODE
-    ? getDemoTranslationHistory().slice(0, 3)
-    : [];
+  useEffect(() => {
+    if (IS_DEMO_MODE) return undefined;
+    let active = true;
+    getMyTranslations()
+      .then((items) => active && setRecords((items || []).map(toHistoryRecord)))
+      .catch((error) => {
+        if (!active) return;
+        setRecords([]);
+        setLoadError(error.message || "Could not load your recent translations.");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
-  const demoInsights = useMemo(() => {
-    if (!IS_DEMO_MODE) return null;
-    return getDemoUserDashboardInsights();
-  }, [insightsVersion]);
+  const insights = useMemo(
+    () => (IS_DEMO_MODE ? getDemoUserDashboardInsights() : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [insightsVersion]
+  );
 
-  const visibleSigns = useMemo(() => {
-    if (!demoInsights) return [];
-    const list =
-      signsView === "saved"
-        ? demoInsights.signs.filter((s) => s.saved)
-        : demoInsights.signs;
-    return list.slice(0, 4);
-  }, [demoInsights, signsView]);
+  const recent = (records || []).slice(0, 4);
+  const stats = [
+    { label: "Translations", value: records?.length ?? 0 },
+    {
+      label: "Completed",
+      value: (records || []).filter((item) => item.status === "completed").length,
+    },
+    ...(insights ? [{ label: "Saved signs", value: insights.stats.savedSignsCount }] : []),
+  ];
+  const quickSigns = insights ? insights.signs.slice(0, 4) : [];
 
-  function handleToggleBookmark(signId) {
+  function toggleSign(signId) {
     toggleDemoSavedSign(signId);
     setInsightsVersion((v) => v + 1);
   }
 
   return (
     <UserShell user={user} pageTitle="Dashboard">
-      <StaggerContainer stagger={0.06} delay={0.02}>
-        {IS_DEMO_MODE && (
-          <StaggerItem y={6}>
-            <div style={{ marginBlockEnd: "var(--ds-space-4)" }}>
-              <AdminDemoNotice>
-                Frontend Demo Mode is active (temporary demo session, not real authentication). Summary statistics, learning progress, saved PSL signs, and recent activity below use sample Demo Data.
-              </AdminDemoNotice>
-            </div>
-          </StaggerItem>
-        )}
-
-        <StaggerItem y={10}>
-          <section className="ds-dash-welcome" aria-labelledby="ds-user-welcome-title">
-            <span className="ds-eyebrow" style={{ color: "var(--ds-text-accent)" }}>
-              Your workspace{IS_DEMO_MODE ? " · Demo Mode" : ""}
-            </span>
-            <h1 id="ds-user-welcome-title" className="ds-h1">
-              Hello, {name}
+      <StaggerContainer stagger={0.06} delay={0.02} className="ish-dash">
+        <StaggerItem y={8}>
+          <header className="ish-page-head">
+            <h1 className="ds-h1">
+              {greetingFor()}, {firstName}
             </h1>
-            <p className="ds-body-lg" style={{ color: "var(--ds-text-secondary)", maxWidth: "52ch" }}>
-              Welcome back to Ishara AI. Ready to communicate?
-            </p>
-          </section>
+            <p className="ish-page-lead">What would you like to translate today?</p>
+          </header>
         </StaggerItem>
 
-        <section className="ds-dash-start-grid" aria-label="Translation options">
-          <StaggerItem y={14} style={{ width: "100%", height: "100%" }}>
-            <SurfaceCard as="article" interactive className="ds-dash-hero-panel ds-on-dark">
-              <div className="ds-dash-panel-body">
-                <div className="ds-dash-panel-top">
-                  <span className="ds-dash-panel-icon" aria-hidden="true">
-                    <Video size={24} strokeWidth={1.75} />
-                  </span>
-                  <StatusBadge status="Live" tone="brand" />
-                </div>
-                <h2 className="ds-h2">Use Live Camera</h2>
-                <p className="ds-body">Record your PSL signing using your camera with live framing guides.</p>
-              </div>
-
-              <div className="ds-dash-panel-actions">
-                <Button
-                  variant="yellow"
-                  size="lg"
-                  onClick={() => navigate("/dashboard/live-camera")}
-                >
-                  <span>Open Camera</span>
-                  <ArrowRight
-                    size={18}
-                    strokeWidth={2}
-                    className="ds-rtl-flip"
-                    aria-hidden="true"
-                  />
+        <section className="ish-dash-start" aria-label="Start a translation">
+          <StaggerItem y={12} className="ish-dash-start-main">
+            <article ref={heroRef} className="ish-start-hero ds-on-dark">
+              {!reduced && (
+                <FluidCanvas
+                  className="ish-fluid--passive"
+                  options={{ ...brandGlowPreset(), maxAlpha: 0.28 }}
+                  eventTargetRef={heroRef}
+                />
+              )}
+              <div className="ish-start-hero-body">
+                <span className="ish-start-hero-icon" aria-hidden="true">
+                  <Video size={26} strokeWidth={1.8} />
+                </span>
+                <h2 className="ish-start-hero-title">Start signing</h2>
+                <p className="ish-start-hero-text">
+                  Sign in front of your camera. We’ll guide your framing.
+                </p>
+                <Button variant="yellow" size="lg" to="/dashboard/live-camera">
+                  <span>Open camera</span>
+                  <ArrowRight size={18} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
                 </Button>
               </div>
-            </SurfaceCard>
+            </article>
           </StaggerItem>
 
-          <StaggerItem y={14} style={{ width: "100%", height: "100%" }}>
-            <SurfaceCard as="article" interactive className="ds-dash-secondary-panel">
-              <div className="ds-dash-panel-body">
-                <div className="ds-dash-panel-top">
-                  <span className="ds-dash-panel-icon" aria-hidden="true">
-                    <Upload size={24} strokeWidth={1.75} />
-                  </span>
-                  <StatusBadge status="Recorded" tone="neutral" />
-                </div>
-                <h2 className="ds-h2">Upload a Video</h2>
-                <p className="ds-body">Choose a previously recorded MP4, WebM, or AVI PSL video.</p>
-              </div>
+          <StaggerItem y={12} className="ish-dash-start-side">
+            <Button variant="secondary" size="lg" to="/dashboard/upload-video" className="ish-start-alt-btn">
+              <span className="ish-start-alt-icon" aria-hidden="true">
+                <Upload size={22} strokeWidth={1.8} />
+              </span>
+              <span className="ish-start-alt-copy">
+                <strong>Upload a video</strong>
+                <small>MP4, WebM or AVI · up to 250 MB</small>
+              </span>
+              <ChevronRight size={18} strokeWidth={2} className="ds-rtl-flip" aria-hidden="true" />
+            </Button>
 
-              <div className="ds-dash-panel-actions">
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  onClick={() => navigate("/dashboard/upload-video")}
-                >
-                  <span>Choose Video</span>
-                  <ArrowRight
-                    size={18}
-                    strokeWidth={2}
-                    className="ds-rtl-flip"
-                    aria-hidden="true"
-                  />
-                </Button>
-              </div>
-            </SurfaceCard>
+            <dl className="ish-stat-strip" aria-label="Your activity">
+              {stats.map((stat) => (
+                <div key={stat.label} className="ish-stat">
+                  <dt>{stat.label}</dt>
+                  <dd>
+                    {records === null ? (
+                      <Skeleton width="2.5rem" height="1.75rem" />
+                    ) : (
+                      <AnimatedCounter value={stat.value} />
+                    )}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </StaggerItem>
         </section>
 
-        {IS_DEMO_MODE && demoInsights && (
-          <>
-            <StaggerItem y={12}>
-              <section
-                className="ds-user-stats-grid"
-                aria-label="Workspace statistics (Demo Data)"
-              >
-                <article className="ds-metric-tile">
-                  <span className="ds-metric-tile-label">Recent clips</span>
-                  <strong className="ds-metric-tile-value">
-                    <AnimatedCounter value={demoInsights.stats.totalTranslations} />
-                  </strong>
-                  <span className="ds-metric-tile-note">Demo Data · Sample history</span>
-                </article>
+        <div className="ish-dash-grid">
+          <StaggerItem y={14}>
+            <section className="ish-panel" aria-labelledby="dash-recent-title">
+              <div className="ish-panel-head">
+                <h2 id="dash-recent-title" className="ds-h3">
+                  Recent translations
+                </h2>
+                {recent.length > 0 && (
+                  <Button variant="ghost" size="sm" to="/dashboard/translation-history">
+                    View all
+                  </Button>
+                )}
+              </div>
 
-                <article className="ds-metric-tile">
-                  <span className="ds-metric-tile-label">Completed</span>
-                  <strong className="ds-metric-tile-value">
-                    <AnimatedCounter value={demoInsights.stats.completedTranslations} />
-                  </strong>
-                  <span className="ds-metric-tile-note">Demo Data · Sample output</span>
-                </article>
-
-                <article className="ds-metric-tile">
-                  <span className="ds-metric-tile-label">Saved PSL signs</span>
-                  <strong className="ds-metric-tile-value">
-                    <AnimatedCounter value={demoInsights.stats.savedSignsCount} />
-                  </strong>
-                  <span className="ds-metric-tile-note">Bookmarked for practice</span>
-                </article>
-
-                <article className="ds-metric-tile">
-                  <span className="ds-metric-tile-label">Reviewed entries</span>
-                  <strong className="ds-metric-tile-value">
-                    <AnimatedCounter value={demoInsights.stats.reviewedSignsAvailable} />
-                  </strong>
-                  <span className="ds-metric-tile-note">Community PSL vocabulary</span>
-                </article>
-              </section>
-            </StaggerItem>
-
-            <StaggerItem y={14}>
-              <section className="ds-user-insights-grid" aria-label="Learning progress and saved PSL signs">
-                <SurfaceCard as="article" className="ds-card" style={{ padding: "var(--ds-space-6)" }}>
-                  <div className="ds-dash-section-head">
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)", flexWrap: "wrap" }}>
-                        <GraduationCap size={19} strokeWidth={1.85} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                        <h2 className="ds-h3">Learning progress</h2>
-                        <StatusBadge status="Demo Data" />
+              {records === null ? (
+                <ul className="ish-recent-list" aria-busy="true">
+                  {[0, 1, 2].map((key) => (
+                    <li key={key} className="ish-recent-item">
+                      <Skeleton width="2.75rem" height="2.75rem" className="ish-skeleton-tile" />
+                      <div className="ish-stack ish-stack--2 ish-grow">
+                        <Skeleton width="60%" height="1rem" />
+                        <Skeleton width="40%" height="0.875rem" />
                       </div>
-                      <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-                        Sample PSL practice modules
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="ds-progress-list">
-                    {demoInsights.learningProgress.map((module) => (
-                      <div className="ds-progress-row" key={module.id}>
-                        <div className="ds-progress-meta">
-                          <strong style={{ color: "var(--ds-text-primary)" }}>{module.label}</strong>
-                          <span className="ds-tabular" style={{ color: "var(--ds-text-muted)", fontWeight: 600 }}>
-                            {module.completed}/{module.total} ({module.percent}%)
-                          </span>
-                        </div>
-                        <div
-                          className="ds-progress-track"
-                          role="progressbar"
-                          aria-valuenow={module.percent}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          aria-label={`${module.label} progress`}
-                        >
-                          <motion.div
-                            className="ds-progress-fill"
-                            initial={reduced ? false : { scaleX: 0 }}
-                            animate={{ scaleX: module.percent / 100 }}
-                            transition={{ duration: reduced ? 0.01 : 0.45, ease: ISHARA_EASE }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </SurfaceCard>
-
-                <SurfaceCard as="article" className="ds-card" style={{ padding: "var(--ds-space-6)" }}>
-                  <div className="ds-dash-section-head">
-                    <div>
-                      <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)", flexWrap: "wrap" }}>
-                        <BookOpen size={19} strokeWidth={1.85} style={{ color: "var(--ds-text-link)" }} aria-hidden="true" />
-                        <h2 className="ds-h3">PSL quick reference</h2>
-                        <StatusBadge status="Demo Data" />
-                      </div>
-                      <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-                        Bookmark everyday signs for quick review
-                      </p>
-                    </div>
-
-                    <div style={{ display: "inline-flex", gap: "0.25rem", padding: "0.2rem", borderRadius: "var(--ds-radius-sm)", backgroundColor: "var(--ds-bg-sunken)", border: "1px solid var(--ds-border-subtle)" }}>
-                      <button
-                        type="button"
-                        onClick={() => setSignsView("saved")}
-                        className={`ds-btn ds-btn--sm ${signsView === "saved" ? "ds-btn--primary" : "ds-btn--tertiary"}`.trim()}
-                        style={{ minBlockSize: "2rem", paddingInline: "0.625rem" }}
-                      >
-                        Saved ({demoInsights.stats.savedSignsCount})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSignsView("all")}
-                        className={`ds-btn ds-btn--sm ${signsView === "all" ? "ds-btn--primary" : "ds-btn--tertiary"}`.trim()}
-                        style={{ minBlockSize: "2rem", paddingInline: "0.625rem" }}
-                      >
-                        All ({demoInsights.signs.length})
-                      </button>
-                    </div>
-                  </div>
-
-                  {visibleSigns.length > 0 ? (
-                    <div className="ds-saved-signs-grid">
-                      {visibleSigns.map((sign) => (
-                        <article className="ds-sign-card" key={sign.id}>
-                          <div className="ds-sign-card-head">
-                            <div style={{ minInlineSize: 0 }}>
-                              <strong style={{ display: "block", fontSize: "0.9375rem", color: "var(--ds-text-primary)" }}>
-                                {sign.word}
-                              </strong>
-                              <span style={{ fontSize: "0.8125rem", color: "var(--ds-text-muted)" }}>
-                                {sign.category} · {sign.status === "reviewed" ? "Reviewed" : "Draft"}
-                              </span>
-                            </div>
-
-                            <button
-                              type="button"
-                              className={`ds-bookmark-btn ${sign.saved ? "is-saved" : ""}`.trim()}
-                              onClick={() => handleToggleBookmark(sign.id)}
-                              aria-pressed={sign.saved}
-                              aria-label={sign.saved ? `Remove ${sign.word} from saved signs` : `Save ${sign.word}`}
-                            >
-                              <Bookmark
-                                size={16}
-                                strokeWidth={2}
-                                fill={sign.saved ? "currentColor" : "none"}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          </div>
-
-                          <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-                            {sign.description}
-                          </p>
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <EmptyState
-                      icon={Bookmark}
-                      title="No saved signs"
-                      description="Switch to All signs to bookmark PSL entries for quick reference."
-                      actions={
-                        <Button variant="secondary" size="sm" onClick={() => setSignsView("all")}>
-                          Browse sample signs
-                        </Button>
-                      }
-                    />
-                  )}
-                </SurfaceCard>
-              </section>
-            </StaggerItem>
-          </>
-        )}
-
-        <StaggerItem y={14}>
-          <section
-            className="ds-dash-recent-section"
-            aria-labelledby="ds-user-history-title"
-          >
-            <div className="ds-dash-section-head">
-              <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-2)", flexWrap: "wrap" }}>
-                  <h2 id="ds-user-history-title" className="ds-h3">
-                    Recent Translations
-                  </h2>
-                  {IS_DEMO_MODE && <StatusBadge status="Demo Data" />}
+                    </li>
+                  ))}
+                </ul>
+              ) : recent.length === 0 ? (
+                <div className="ish-empty">
+                  <span className="ish-empty-icon" aria-hidden="true">
+                    <Camera size={24} strokeWidth={1.8} />
+                  </span>
+                  <p className="ish-empty-title">No translations yet</p>
+                  <p className="ish-empty-text">
+                    {loadError || "Your first translation will appear here."}
+                  </p>
+                  <Button variant="primary" size="sm" to="/dashboard/live-camera">
+                    Start signing
+                  </Button>
                 </div>
-                <p className="ds-body-sm" style={{ color: "var(--ds-text-secondary)" }}>
-                  Your completed and in-progress translations will appear here.
-                </p>
-              </div>
-
-              <Button
-                variant="tertiary"
-                size="sm"
-                to="/dashboard/translation-history"
-              >
-                View All
-              </Button>
-            </div>
-
-            {recentDemoRecords.length > 0 ? (
-              <div className="ds-ruled-list">
-                {recentDemoRecords.map((item) => {
-                  const durationSec = Math.max(0, Math.floor(item.duration_seconds || 0));
-                  const formattedDuration = `${String(Math.floor(durationSec / 60)).padStart(2, "0")}:${String(durationSec % 60).padStart(2, "0")}`;
-                  const statusLabel =
-                    item.status === "completed"
-                      ? "Completed"
-                      : item.status === "processing"
-                        ? "Processing"
-                        : "Failed";
-                  return (
-                    <div className="ds-ruled-item" key={item.id} style={{ flexWrap: "wrap" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)", minInlineSize: 0, flex: "1 1 16rem" }}>
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            inlineSize: "2.25rem",
-                            blockSize: "2.25rem",
-                            borderRadius: "var(--ds-radius-sm)",
-                            background: "var(--ish-brand-gradient-soft)",
-                            border: "1px solid rgba(11, 132, 180, 0.24)",
-                            color: "var(--ds-text-link)",
-                            flexShrink: 0,
-                          }}
-                          aria-hidden="true"
-                        >
-                          <Video size={18} strokeWidth={1.75} />
+              ) : (
+                <ul className="ish-recent-list">
+                  {recent.map((item) => {
+                    const camera = isCameraRecord(item);
+                    const Icon = camera ? Video : Upload;
+                    return (
+                      <li key={item.id} className="ish-recent-item">
+                        <span className={`ish-recent-icon ${camera ? "is-camera" : ""}`.trim()} aria-hidden="true">
+                          <Icon size={18} strokeWidth={1.9} />
                         </span>
-                        <div style={{ minInlineSize: 0 }}>
-                          <strong style={{ display: "block", fontSize: "0.9375rem" }}>
-                            {item.source}
-                          </strong>
-                          <span className="ds-body-sm" style={{ color: "var(--ds-text-muted)" }}>
-                            {item.gloss_preview || item.source_language}
-                          </span>
+                        <div className="ish-recent-copy">
+                          <p className="ish-recent-text">{item.gloss_preview || item.source}</p>
+                          <p className="ish-recent-meta">
+                            <span className="ish-truncate">{item.source}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="ish-nowrap">
+                              <Clock3 size={13} strokeWidth={2} aria-hidden="true" /> {timeAgo(item.created_at)}
+                            </span>
+                          </p>
                         </div>
-                      </div>
+                        {item.status !== "completed" && (
+                          <span className={`ish-status ish-status--${item.status}`}>
+                            {item.status === "processing" ? "Processing" : "Failed"}
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </StaggerItem>
 
-                      <div style={{ display: "flex", alignItems: "center", gap: "var(--ds-space-3)" }}>
-                        <span className="ds-tabular ds-body-sm" style={{ display: "inline-flex", alignItems: "center", gap: "0.25rem", color: "var(--ds-text-muted)" }}>
-                          <Clock size={14} strokeWidth={1.75} aria-hidden="true" />
-                          {formattedDuration}
-                        </span>
-                        <StatusBadge status={statusLabel} />
+          <StaggerItem y={14} className="ish-dash-aside">
+            {quickSigns.length > 0 && (
+              <section className="ish-panel" aria-labelledby="dash-signs-title">
+                <div className="ish-panel-head">
+                  <h2 id="dash-signs-title" className="ds-h4">
+                    PSL quick reference
+                  </h2>
+                </div>
+                <ul className="ish-sign-list">
+                  {quickSigns.map((sign) => (
+                    <li key={sign.id} className="ish-sign-item">
+                      <div className="ish-sign-copy">
+                        <strong>{sign.word}</strong>
+                        <span>{sign.category}</span>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <EmptyState
-                useHandTrace
-                title="No translations yet"
-                description="Your recent translations will show up here once you get started."
-              />
+                      <button
+                        type="button"
+                        className={`ish-icon-toggle ${sign.saved ? "is-on" : ""}`.trim()}
+                        onClick={() => toggleSign(sign.id)}
+                        aria-pressed={sign.saved}
+                        aria-label={sign.saved ? `Remove ${sign.word} from saved signs` : `Save ${sign.word}`}
+                      >
+                        <Bookmark size={17} strokeWidth={2} fill={sign.saved ? "currentColor" : "none"} aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-          </section>
-        </StaggerItem>
 
-        <StaggerItem y={8}>
-          <footer className="ds-dash-footer">
-            <p className="ds-serif-accent ds-body-lg">
-              Communication without barriers.
-            </p>
-          </footer>
-        </StaggerItem>
+            <section className="ish-tip" aria-labelledby="dash-tip-title">
+              <div className="ish-tip-head">
+                <span className="ish-tip-icon" aria-hidden="true">
+                  <Lightbulb size={18} strokeWidth={2} />
+                </span>
+                <h2 id="dash-tip-title" className="ish-tip-title">
+                  Quick tip
+                </h2>
+                <button
+                  type="button"
+                  className="ish-tip-next"
+                  onClick={() => setTipIndex((i) => (i + 1) % TIPS.length)}
+                  aria-label="Show next tip"
+                >
+                  Next
+                </button>
+              </div>
+              <p className="ish-tip-text" aria-live="polite">
+                {TIPS[tipIndex]}
+              </p>
+            </section>
+          </StaggerItem>
+        </div>
       </StaggerContainer>
     </UserShell>
   );

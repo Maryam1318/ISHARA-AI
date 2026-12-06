@@ -299,3 +299,37 @@ export function linkGoogleAccount(credential) {
 
   return sendAuthenticatedRequest("/api/auth/google/link", "POST", { credential });
 }
+
+// Send a new account-verification email (always answers generically).
+export function resendVerificationEmail(email) {
+  if (IS_DEMO_MODE) {
+    return Promise.resolve({
+      demo: true,
+      message: "Demo Mode active: verification emails are simulated locally.",
+    });
+  }
+  return sendAuthRequest("/api/auth/resend-verification", { email });
+}
+
+// Update the signed-in user's name and (optionally) request an email change.
+// A new email stays pending until it is confirmed from the inbox.
+export function updateMyProfile({ full_name, email }) {
+  if (IS_DEMO_MODE) {
+    return Promise.reject(
+      new Error("Demo Mode active: profile changes are not saved.")
+    );
+  }
+  return sendAuthenticatedRequest("/api/auth/me", "PUT", { full_name, email });
+}
+
+export function changeMyPassword({ current_password, new_password }) {
+  if (IS_DEMO_MODE) {
+    return Promise.reject(
+      new Error("Demo Mode active: password changes are not saved.")
+    );
+  }
+  return sendAuthenticatedRequest("/api/auth/me/password", "PATCH", {
+    current_password,
+    new_password,
+  });
+}

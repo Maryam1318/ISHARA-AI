@@ -62,6 +62,10 @@ function getAdminBreadcrumbs(pathname) {
   if (pathname === "/admin/system-logs") {
     return [root, { label: "System logs" }];
   }
+  if (pathname === "/admin/video-submissions") {
+    return [root, { label: "Video submissions" }];
+  }
+
   if (pathname === "/admin/processing-activity") {
     return [root, { label: "Processing activity" }];
   }
@@ -151,6 +155,7 @@ function AdminHeader({ user, onOpenMobileMenu, mobileMenuOpen }) {
 
         <h3 className="sr-only">Administration</h3>
         <Breadcrumb items={breadcrumbs} />
+        {IS_DEMO_MODE && <span className="ish-demo-pill">Demo mode</span>}
       </div>
 
       <div className="ds-popover-wrap" ref={popoverRef}>
