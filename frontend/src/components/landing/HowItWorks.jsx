@@ -176,7 +176,7 @@ export default function HowItWorks() {
       <div className="ish-shell">
         <Reveal className="ish-section-head">
           <span className="ish-eyebrow">How it works</span>
-          <h2 id="how-it-works-title" className="ish-section-title">
+          <h2 id="how-it-works-title" tabIndex={-1} className="ish-section-title">
             From a sign to an answer, in four steps
           </h2>
           <p className="ish-section-lead">

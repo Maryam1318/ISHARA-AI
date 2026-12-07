@@ -31,3 +31,24 @@ export function brandGlowPreset() {
     interactive: !coarse,
   };
 }
+
+// Splash: calm teal / ocean / ivory washes with only a hint of pale butter.
+// "tint" mode mixes colours like light, so overlaps never turn olive or dark.
+export function splashFluidPreset() {
+  return {
+    mode: "tint",
+    background: [0.98, 0.973, 0.957], // #FAF8F4 ivory
+    palette: [
+      [0.043, 0.518, 0.706], // ocean blue
+      [0.184, 0.78, 0.639], // mint teal
+      [0.86, 0.95, 0.97], // pale ivory-aqua
+      [0.043, 0.518, 0.706], // ocean blue
+      [0.184, 0.78, 0.639], // mint teal
+      [1.0, 0.94, 0.72, 0.45], // pale butter, low strength (1 in 6)
+    ],
+    dyeIntensity: 0.18,
+    displayStrength: 2.0,
+    maxAlpha: 0.5,
+    lift: 0.16,
+  };
+}

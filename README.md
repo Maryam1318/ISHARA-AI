@@ -94,3 +94,13 @@ sentences (the UI labels it "Demo recognizer"). Replace the body of
   not implemented in the backend yet.
 - The profile settings page stores preferences in the browser only.
 - Access tokens expire after 30 minutes and there is no refresh token.
+
+## PSL greeting avatar (landing page)
+
+The landing hero shows an interactive 3D avatar greeting visitors in two lines.
+Until a real PSL signer's recording is imported and approved, it plays a clearly
+marked placeholder wave ("Preview animation").
+
+- How to record and import the signer's greeting, review checklist and how to
+  mark lines as verified: [docs/PSL_AVATAR.md](docs/PSL_AVATAR.md)
+- What a 3D artist must deliver for `avatar.glb`: [docs/AVATAR_SPEC.md](docs/AVATAR_SPEC.md)

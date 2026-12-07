@@ -34,6 +34,8 @@ const SystemLogs = lazy(() => import("./pages/admin/SystemLogs"));
 const ProcessingActivity = lazy(() => import("./pages/admin/ProcessingActivity"));
 const ProfileSettings = lazy(() => import("./pages/admin/ProfileSettings"));
 const VideoSubmissions = lazy(() => import("./pages/admin/VideoSubmissions"));
+// DEV ONLY: signer motion importer for the greeting avatar (removed from production builds).
+const AvatarImporter = import.meta.env.DEV ? lazy(() => import("./avatar/dev/AvatarImporter")) : null;
 import { getCurrentUser } from "./api/auth";
 import { peekBootSession } from "./api/session";
 import SplashScreen from "./components/SplashScreen";
@@ -284,6 +286,8 @@ function App() {
           <Route path="video-submissions" element={<VideoSubmissions />} />
           <Route path="profile-settings" element={<ProfileSettings />} />
         </Route>
+
+        {AvatarImporter && <Route path="/dev/avatar-import" element={<AvatarImporter />} />}
 
         <Route path="*" element={<NotFound />} />
       </Routes>
