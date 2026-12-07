@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import IsharaMark from "./brand/IsharaMark";
 import FluidCanvas from "./fx/FluidCanvas";
+import { splashFluidPreset } from "./fx/fluidPresets";
 import { runBoot } from "../boot/bootProgress";
 
 const ORBIT_MS = 5600; // one full lap of the dot around the logo
@@ -14,6 +15,8 @@ const FADE_MS = 700;
  * real start-up work, and an interactive fluid surface underneath.
  * Rendered once per page load (App root), then removed from the DOM.
  */
+const SPLASH_FLUID = splashFluidPreset();
+
 export default function SplashScreen({ onDone }) {
   const prefersReduced = useReducedMotion();
   const [progress, setProgress] = useState(0);
@@ -96,7 +99,7 @@ export default function SplashScreen({ onDone }) {
       {prefersReduced ? (
         <div className="ish-fluid ish-fluid--fallback" aria-hidden="true" />
       ) : (
-        <FluidCanvas className="ish-splash-fluid" />
+        <FluidCanvas className="ish-splash-fluid" options={SPLASH_FLUID} />
       )}
 
       <div className="ish-splash-center" role="status" aria-live="polite" aria-busy={phase === "loading"}>
@@ -117,7 +120,7 @@ export default function SplashScreen({ onDone }) {
         </p>
 
         <div className="ish-splash-line" aria-hidden="true">
-          <span style={{ transform: `scaleX(${progress})` }} />
+          <span style={{ inlineSize: `${Math.max(0, Math.min(1, progress)) * 100}%` }} />
         </div>
 
         <span className="ds-sr-only">

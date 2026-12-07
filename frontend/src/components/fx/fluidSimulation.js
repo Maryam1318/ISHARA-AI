@@ -29,8 +29,11 @@ const DEFAULTS = {
     [1.0, 0.847, 0.302], // sunshine    #FFD84D
   ],
   introSplats: true,
-  // "ink"   → pigment that softly darkens a light background (splash)
+  // "ink"   → pigment that softly darkens a light background
   // "light" → translucent glow over a coloured CSS background (hero, panels)
+  // "tint"  → colours mix like light (additive) and are laid over the
+  //           background at low strength: overlaps get lighter, never darker
+  //           or muddy (splash)
   mode: "ink",
   maxAlpha: 0.32,
   interactive: true,
@@ -209,6 +212,23 @@ void main () {
   gl_FragColor = vec4(hue * a, a);
 }`;
 
+// Light-style compositing on an opaque background. Dyes add up like light,
+// so yellow over blue becomes a pale mint, never olive; the result is
+// lifted toward white and mixed over the ivory at low strength.
+const DISPLAY_TINT_SHADER = `${HEADER}
+uniform sampler2D uTexture;
+uniform vec3 uBackground;
+uniform float uStrength;
+uniform float uMaxAlpha;
+uniform float uLift;
+void main () {
+  vec3 c = max(texture2D(uTexture, vUv).rgb, vec3(0.0));
+  float m = max(c.r, max(c.g, c.b));
+  vec3 hue = mix(c / max(m, 0.0001), vec3(1.0), uLift);
+  float a = (1.0 - exp(-m * uStrength)) * uMaxAlpha;
+  gl_FragColor = vec4(mix(uBackground, hue, a), 1.0);
+}`;
+
 // Watercolour compositing: the dye stores how much light each ink absorbs
 // (1 - ink colour), so washes stay true to the palette and only ever darken
 // the ivory paper softly, like pigment in water.
@@ -367,7 +387,11 @@ export function createFluidSimulation(canvas, userOptions = {}) {
       display: createProgram(
         gl,
         baseVertex,
-        options.mode === "light" ? DISPLAY_LIGHT_SHADER : DISPLAY_SHADER
+        options.mode === "light"
+          ? DISPLAY_LIGHT_SHADER
+          : options.mode === "tint"
+            ? DISPLAY_TINT_SHADER
+            : DISPLAY_SHADER
       ),
     };
   } catch {
@@ -606,6 +630,10 @@ export function createFluidSimulation(canvas, userOptions = {}) {
     gl.uniform1i(uniforms.uTexture, dye.read.attach(0));
     if (options.mode === "light") {
       gl.uniform1f(uniforms.uMaxAlpha, options.maxAlpha);
+    } else if (options.mode === "tint") {
+      gl.uniform3f(uniforms.uBackground, ...options.background);
+      gl.uniform1f(uniforms.uMaxAlpha, options.maxAlpha);
+      gl.uniform1f(uniforms.uLift, options.lift ?? 0.15);
     } else {
       gl.uniform3f(uniforms.uBackground, ...options.background);
     }
@@ -616,10 +644,11 @@ export function createFluidSimulation(canvas, userOptions = {}) {
   /* ------------------------------------------------------------ colour */
 
   // Each palette colour becomes an "ink" defined by the light it absorbs.
+  // An optional 4th value per palette entry scales that colour's strength.
   const inks =
-    options.mode === "light"
-      ? options.palette.map((rgb) => [...rgb])
-      : options.palette.map((rgb) => rgb.map((v) => 1 - v));
+    options.mode === "light" || options.mode === "tint"
+      ? options.palette.map(([r, g, b, w = 1]) => [r * w, g * w, b * w])
+      : options.palette.map(([r, g, b]) => [1 - r, 1 - g, 1 - b]);
   const startTime = performance.now();
   function paletteColor(scale = 1) {
     const palette = inks;

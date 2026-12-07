@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   motion,
   useMotionTemplate,
@@ -11,6 +11,7 @@ import {
   ISHARA_EASE,
   usePrefersReducedMotion,
 } from "../ds/MotionPrimitives";
+import HeroAvatar from "./heroAvatar/HeroAvatar";
 
 const HAND_TRACE_PATH =
   "M24 252C76 154 148 112 204 142C252 168 186 238 148 206C106 170 176 74 282 72C324 71 348 86 364 102";
@@ -68,6 +69,9 @@ export default function HeroMotionStage({
 }) {
   const stageRef = useRef(null);
   const reduced = usePrefersReducedMotion();
+  // True once the hero character's images exist and are loaded; until then
+  // the original illustration below is shown unchanged.
+  const [avatarOn, setAvatarOn] = useState(false);
 
   const fallbackX = useMotionValue(0);
   const fallbackY = useMotionValue(0);
@@ -144,8 +148,8 @@ export default function HeroMotionStage({
           ease: ISHARA_CINEMATIC_EASE,
         }}
         style={
-          reduced
-            ? undefined
+          reduced || avatarOn
+            ? undefined // the character always faces forward: no glass tilt
             : {
                 rotateX: rigRotateX,
                 rotateY: rigRotateY,
@@ -168,7 +172,7 @@ export default function HeroMotionStage({
           }
         >
           {/* Translucent mint/teal glassmorphism panel */}
-          <div className="ds-hero-glass-panel">
+          <div className={`ds-hero-glass-panel ${avatarOn ? "has-hero-avatar" : ""}`.trim()}>
             <div className="ds-hero-glass-inner-glow" aria-hidden="true" />
             {!reduced && (
               <motion.div
@@ -486,6 +490,7 @@ export default function HeroMotionStage({
                 visual space for every sign.
               </motion.p>
             </motion.div>
+            <HeroAvatar onActiveChange={setAvatarOn} />
           </div>
         </motion.div>
       </motion.div>

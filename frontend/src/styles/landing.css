@@ -127,6 +127,30 @@
     backdrop-filter: blur(6px);
   }
 
+  /* Hero badge as a real link: same lift, glow, timing and focus ring as .ds-btn. */
+  .ish-pill--link {
+    text-decoration: none;
+    cursor: pointer;
+    transition: var(--ctl-transition);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ish-pill--link:hover {
+    background: rgba(255, 255, 255, 0.2);
+    border-color: rgba(255, 255, 255, 0.4);
+    color: #ffffff;
+    text-decoration: none;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 12px 24px -8px rgba(255, 216, 77, 0.45);
+  }
+  .ish-pill--link:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-on-dark);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ish-pill--link {
+      transition: none;
+    }
+  }
+
   .ish-pill-dot {
     inline-size: 0.5rem;
     block-size: 0.5rem;
@@ -980,4 +1004,9 @@
       transform: none;
     }
   }
+}
+
+@layer pages {
+  /* Focus moved here by the hero badge link; no ring on a non-interactive heading. */
+  .ish-section-title[tabindex="-1"]:focus { outline: none; }
 }

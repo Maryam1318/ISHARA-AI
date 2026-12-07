@@ -265,10 +265,22 @@ export default function Landing() {
           <div className="ds-landing-shell ds-hero-shell">
             <div className="ds-hero-grid">
               <motion.div className="ish-hero-copy" style={reduced ? undefined : { y: heroCopyY }}>
-                <motion.span className="ish-pill ish-pill--on-dark" {...heroIn(0.04)}>
+                <motion.a
+                  href="#how-it-works"
+                  className="ish-pill ish-pill--on-dark ish-pill--link"
+                  aria-label="Pakistan Sign Language AI assistant: see how it works"
+                  onClick={(event) => {
+                    event.preventDefault();
+                    scrollToSection("how-it-works");
+                    document.getElementById("how-it-works-title")?.focus({ preventScroll: true });
+                  }}
+                  {...heroIn(0.04)}
+                  whileHover={reduced ? undefined : { y: -1.5, transition: { duration: 0.18, ease: [0.16, 1, 0.3, 1] } }}
+                  whileTap={reduced ? undefined : { scale: 0.975, transition: { duration: 0.08, ease: [0.16, 1, 0.3, 1] } }}
+                >
                   <span className="ish-pill-dot" aria-hidden="true" />
                   Pakistan Sign Language · AI assistant
-                </motion.span>
+                </motion.a>
 
                 <motion.h1 id="hero-title" className="ish-hero-title" {...heroIn(0.12)}>
                   Communication <span className="ish-hero-accent">without barriers.</span>
